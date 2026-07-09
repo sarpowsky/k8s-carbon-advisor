@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "k8s-carbon-advisor"
+version = "0.1.0"
+description = "Kubernetes Resource & Carbon Advisor — FinOps rightsizing + operational carbon estimate over VM traces."
+requires-python = ">=3.12"
+# Exact pins for reproducibility (no lockfile tool in use). Direct deps only;
+# transitive deps (incl. pydantic v2) resolve from these.
+dependencies = [
+    "fastapi==0.139.0",
+    "uvicorn[standard]==0.51.0",
+    "pandas==3.0.3",
+    "pydantic-settings==2.14.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.1.1",
+    "httpx==0.28.1",
+    "ruff==0.15.20",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+# One tool for lint AND format, one config block.
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

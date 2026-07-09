@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtualenv
+.venv/
+venv/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Env / secrets
+.env
+.env.*
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Data — raw Azure traces never enter git (the sampler downloads to ~/.cache/azure-trace/,
+# outside the repo). The small committed sample lives at app/data/*.csv and is NOT ignored.
+*.csv.gz
+azure-trace/
+
+# Personal learning notes — not a project deliverable, kept out of git.
+/03_LEARNING_ROADMAP.md
