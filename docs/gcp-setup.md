@@ -1,0 +1,161 @@
+# GCP Setup — one-time cloud plumbing (Day 4 morning)
+
+Everything here is run **once**, by hand, in your own `bash` shell with `gcloud` + `gh`
+already authenticated. It creates the pieces `cd.yml` assumes exist: an Artifact Registry
+repo, a GKE Autopilot cluster, and Workload Identity Federation (WIF) so GitHub Actions can
+authenticate to GCP **with no downloaded key file**. Region is `europe-west3` (Frankfurt).
+
+> Why WIF instead of a service-account JSON key: a key is a long-lived secret that leaks and
+> never expires. WIF exchanges GitHub's short-lived OIDC token for scoped GCP credentials, so
+> there is **nothing to store** — every value ends up in a repo *variable*, not a secret.
+> ~30 min of setup, and it's the single most "professional" thing in the pipeline.
+
+## 0. Prerequisites
+
+```bash
+gcloud --version                 # gcloud installed
+gcloud auth login                # if not already
+gcloud auth application-default login
+gh auth status                   # gh authenticated to sarpowsky/k8s-carbon-advisor
+# kubectl needs the GKE auth plugin:
+gcloud components install gke-gcloud-auth-plugin
+```
+
+Merge the `feature/k8s-manifests` PR first, then `git pull` on `main` so `k8s/` exists
+locally — step 5 applies those files.
+
+## 1. Variables (edit PROJECT_ID, then paste the whole block)
+
+```bash
+export PROJECT_ID="CHANGE_ME"                 # <-- your GCP project id
+export REGION="europe-west3"
+export AR_REPO="carbon-advisor"               # Artifact Registry repo name
+export CLUSTER="carbon-advisor"               # GKE Autopilot cluster name
+export GH_REPO="sarpowsky/k8s-carbon-advisor" # owner/repo, exactly
+export SA_NAME="github-deployer"
+export POOL_ID="github-pool"
+export PROVIDER_ID="github-provider"
+
+gcloud config set project "$PROJECT_ID"
+export PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+export SA_EMAIL="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+export IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/carbon-advisor"
+echo "project=$PROJECT_ID number=$PROJECT_NUMBER image=$IMAGE"
+```
+
+## 2. Enable APIs
+
+```bash
+gcloud services enable \
+  artifactregistry.googleapis.com \
+  container.googleapis.com \
+  iamcredentials.googleapis.com \
+  sts.googleapis.com
+```
+
+## 3. Artifact Registry (Docker repo in-region)
+
+```bash
+gcloud artifacts repositories create "$AR_REPO" \
+  --repository-format=docker \
+  --location="$REGION" \
+  --description="Container images for the carbon-advisor service"
+```
+
+## 4. GKE Autopilot cluster (kick off first — it takes ~5–10 min)
+
+Start this, then keep going with step 5 (WIF) while it provisions.
+
+```bash
+gcloud container clusters create-auto "$CLUSTER" --location="$REGION"
+```
+
+## 5. Workload Identity Federation
+
+```bash
+# 5a. Identity pool
+gcloud iam workload-identity-pools create "$POOL_ID" \
+  --location=global \
+  --display-name="GitHub Actions pool"
+
+# 5b. OIDC provider — the attribute-condition LOCKS this to your repo. Do NOT omit it:
+#     without it, any GitHub repo on earth could impersonate your service account.
+gcloud iam workload-identity-pools providers create-oidc "$PROVIDER_ID" \
+  --location=global \
+  --workload-identity-pool="$POOL_ID" \
+  --display-name="GitHub OIDC provider" \
+  --issuer-uri="https://token.actions.githubusercontent.com" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository" \
+  --attribute-condition="assertion.repository == '${GH_REPO}'"
+
+# 5c. Deploy service account
+gcloud iam service-accounts create "$SA_NAME" \
+  --display-name="GitHub Actions deployer"
+
+# 5d. The two roles the deploy actually needs — push images, manage GKE workloads. Nothing more.
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/artifactregistry.writer"
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/container.developer"
+
+# 5e. Let ONLY this repo (via the pool) impersonate the service account
+export WIF_PRINCIPAL="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL_ID}/attribute.repository/${GH_REPO}"
+gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
+  --role="roles/iam.workloadIdentityUser" \
+  --member="$WIF_PRINCIPAL"
+
+# 5f. The full provider resource name that cd.yml hands to google-github-actions/auth
+export WIF_PROVIDER="projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL_ID}/providers/${PROVIDER_ID}"
+echo "$WIF_PROVIDER"
+```
+
+## 6. Sanity check OUTSIDE Actions (never debug auth through a CI loop)
+
+```bash
+# Build + push manually — proves the registry + docker auth work.
+gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+docker build -t "${IMAGE}:manual" .
+docker push  "${IMAGE}:manual"
+
+# Wait for the cluster (step 4) to finish, then grab credentials.
+gcloud container clusters get-credentials "$CLUSTER" --location "$REGION"
+kubectl get nodes   # Autopilot: may show none until the first workload schedules — that's fine
+
+# First apply. The committed deployment.yaml carries a PLACEHOLDER image; render it to the
+# real path just for this bootstrap apply. (After this, CD patches the image with `set image`
+# — so do NOT blindly `kubectl apply -f k8s/deployment.yaml` again or you'll reset the running
+# SHA back to the placeholder. That's the silent-drift trap.)
+sed "s|REGION-docker.pkg.dev/PROJECT_ID/REPO/carbon-advisor:latest|${IMAGE}:manual|" \
+  k8s/deployment.yaml | kubectl apply -f -
+kubectl apply -f k8s/service.yaml -f k8s/hpa.yaml
+
+kubectl rollout status deployment/carbon-advisor --timeout=180s
+kubectl get pods -l app=carbon-advisor      # expect 2 Running
+kubectl port-forward svc/carbon-advisor 8080:80 &
+sleep 2 && curl -s localhost:8080/health && echo
+kill %1   # stop the port-forward
+```
+
+## 7. Hand the values to GitHub (repo variables — no secrets, that's the WIF payoff)
+
+```bash
+gh variable set GCP_PROJECT_ID      --body "$PROJECT_ID"
+gh variable set GCP_REGION          --body "$REGION"
+gh variable set AR_REPO             --body "$AR_REPO"
+gh variable set GKE_CLUSTER         --body "$CLUSTER"
+gh variable set WIF_PROVIDER        --body "$WIF_PROVIDER"
+gh variable set WIF_SERVICE_ACCOUNT --body "$SA_EMAIL"
+gh variable list
+```
+
+Once all six are set and the manual deploy above is healthy, **merge the `feature/cd-pipeline`
+PR**. The next push to `main` then builds → pushes → rolls the Deployment with zero manual
+steps. Watch it: `kubectl get pods -w`.
+
+## Cost hygiene (Day 5)
+
+Autopilot + ClusterIP keeps cost near the free-tier. If the mentor demo is later, scale to
+zero or delete the cluster — recreating from step 4 + `kubectl apply -f k8s/` takes minutes
+and is itself a flex. Never leave a `LoadBalancer` running idle.
