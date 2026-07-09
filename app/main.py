@@ -3,26 +3,38 @@
 
 The app is stateless: read-only data is loaded once at startup (in the lifespan
 hook) and kept in memory, so pods scale horizontally with zero coordination.
-Branch 1 wires the skeleton and /health only; the data load, /regions and
-/analyze arrive in later feature branches.
+feature/data-pipeline wires the data load, /health and /regions; /analyze arrives
+with feature/carbon-calc.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.routes import health
+from app.api.routes import health, regions
 from app.core.config import get_settings
+from app.services.data_loader import load_data
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # One place to load read-only data once at boot. feature/data-pipeline loads the
-    # bundled CSVs here and flips data_loaded to True; readiness gates on this flag.
-    app.state.data_loaded = False
+    # Load the bundled CSVs once, here at boot. On failure we don't crash the process:
+    # data_loaded stays False so the /health readiness probe keeps K8s from routing
+    # traffic to a pod that can't answer, and the traceback lands in the logs.
+    settings = get_settings()
+    try:
+        app.state.store = load_data(settings.data_dir)
+        app.state.data_loaded = True
+    except Exception:
+        logger.exception("startup data load failed from %s", settings.data_dir)
+        app.state.store = None
+        app.state.data_loaded = False
     yield
     # Nothing to tear down — everything lives in memory.
 
@@ -35,6 +47,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     app.include_router(health.router)
+    app.include_router(regions.router)
     return app
 
 
