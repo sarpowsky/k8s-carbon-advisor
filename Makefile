@@ -2,8 +2,9 @@
 # activation is needed (behaves the same in fish, bash, and CI).
 VENV := .venv
 BIN := $(VENV)/bin
+IMAGE := k8s-carbon-advisor:dev
 
-.PHONY: install run test lint format clean
+.PHONY: install run test lint format clean build docker-run
 
 install:  ## create venv and install app + dev deps (editable)
 	python -m venv $(VENV)
@@ -23,6 +24,12 @@ lint:  ## check lint + formatting (writes nothing)
 format:  ## auto-fix lint issues and format
 	$(BIN)/ruff check --fix .
 	$(BIN)/ruff format .
+
+build:  ## build the container image (multi-stage, non-root)
+	docker build -t $(IMAGE) .
+
+docker-run:  ## run the built image locally on http://localhost:8000
+	docker run --rm -p 8000:8000 $(IMAGE)
 
 clean:  ## remove venv and tooling caches
 	rm -rf $(VENV) .pytest_cache .ruff_cache
