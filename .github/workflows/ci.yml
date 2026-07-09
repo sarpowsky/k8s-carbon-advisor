@@ -1,7 +1,7 @@
 # .github/workflows/ci.yml
-# Fast, cheap signal on every PR: lint + format-check + tests. No cloud creds and
-# no image build here — a PR should fail early and for free. The build → push →
-# deploy pipeline lives in cd.yml (Day 4), which runs only on merge to main.
+# Fast, cheap signal on every PR: lint + format-check + tests, plus a no-push image
+# build so a broken Dockerfile fails here instead of on Day-4's CD. No cloud creds
+# anywhere — the build → push → deploy pipeline lives in cd.yml, on merge to main.
 name: CI
 
 on:
@@ -49,3 +49,15 @@ jobs:
 
       - name: Tests
         run: pytest
+
+  # Stretch check: prove the image still builds so a broken Dockerfile is caught
+  # here on the PR, not later when Day-4's CD tries to build and deploy it. Runs in
+  # parallel with lint-test for fast feedback. No push and no registry auth — that
+  # (build → push → deploy) is cd.yml's job, on merge to main only.
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image (no push)
+        run: docker build -t carbon-advisor:ci .
