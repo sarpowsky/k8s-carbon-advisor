@@ -25,3 +25,16 @@ instead of in code. Revisit at the mentor check-in as "known next steps."
 - **Starlette `TestClient` deprecation warning** — Starlette 1.3 warns that using `httpx` with the
   test client is deprecated in favor of `httpx2`. Harmless for now (a warning, not a failure); revisit
   when the ecosystem settles rather than chasing a churny pin today.
+
+## Discovered during Day 1 (dataset logistics — check-in material)
+
+- **Azure blob links are dead → GitHub Release.** The `azurepublicdatasettraces.blob.core.windows.net`
+  URLs printed in most tutorials now return HTTP 409 (public access disabled on the storage account).
+  The V2 trace is served from the repo's GitHub Release `dataset-v2`; `sample_azure_trace.py` points
+  there. Good "datasets get reorganized — verify before relying" anecdote.
+- **One V2 file ≠ 24h.** The plan assumed one CPU-readings file holds ≥24h per VM. It doesn't: V2
+  splits the 30 days into 195 files of ~3.4h each covering all ~2.6M VMs, so a 24h window needs ~7
+  consecutive files (~6 GB) plus the 417 MB `vmtable`. The sampler streams in order and stops once the
+  window is covered; the committed result is still 0.64 MB.
+- **Bitbrains fallback (TU Delft GWA host) was unreachable** at build time — noted in case Azure
+  logistics ever force the switch; a mirror would need sourcing first.

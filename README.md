@@ -7,7 +7,7 @@ A small **FastAPI** service that analyzes workload resource usage (CPU over time
 
 The app is a Week-1 Cloud & DevOps internship project. Its real purpose is the **DevOps lifecycle around it** — Git branch discipline, CI/CD with GitHub Actions, Docker, and observing Kubernetes behavior (scaling, restarts, resource limits) on GKE Autopilot. The service is stateless: both datasets are baked into the image and loaded into memory at startup, so it scales horizontally with zero coordination.
 
-> Status: **Day 1 — skeleton.** `GET /health` is live. `GET /regions` and `POST /analyze` arrive on later branches.
+> Status: **Day 1 — skeleton + data.** `GET /health` and `GET /regions` are live, backed by the bundled datasets. `POST /analyze` arrives on `feature/carbon-calc`.
 
 ## Requirements
 
@@ -25,10 +25,13 @@ Then open the interactive docs at **http://localhost:8000/docs**, or:
 
 ```bash
 curl -s http://localhost:8000/health
-# {"status":"ok","data_loaded":false}
+# {"status":"ok","data_loaded":true}
+
+curl -s http://localhost:8000/regions | head -c 200
+# [{"code":"AE","name":"United Arab Emirates","gco2_per_kwh":467.5,"year":2024}, ...]
 ```
 
-`data_loaded` becomes `true` once the bundled datasets load at startup (added on `feature/data-pipeline`); Kubernetes readiness will gate on it so traffic never reaches a pod that failed to load its data.
+`data_loaded` reflects whether the bundled datasets loaded at startup; Kubernetes readiness gates on it so traffic never reaches a pod that failed to load its data.
 
 ## Development
 
@@ -40,6 +43,34 @@ make clean     # remove .venv and caches
 ```
 
 Configuration is env-driven via `pydantic-settings` — every setting is overridable by an `ADVISOR_`-prefixed environment variable (the Kubernetes-native config pattern).
+
+## Data
+
+Two small datasets are **committed under [`app/data/`](app/data/)** and baked into the image
+(the app is stateless — no runtime downloads). Each is produced by a one-off script in
+[`scripts/`](scripts/); the raw sources (hundreds of GB / a few MB) never enter the repo.
+
+| File | Rows | Source | Producer |
+|---|---|---|---|
+| `azure_vm_sample.csv` | 80 VMs × 288 readings (24h @ 5-min) | [Azure Public Dataset V2](https://github.com/Azure/AzurePublicDataset) VM CPU traces | `scripts/sample_azure_trace.py` |
+| `carbon_intensity.csv` | ~213 countries | [OWID / Ember](https://ourworldindata.org/grapher/carbon-intensity-electricity) yearly grid intensity | `scripts/prepare_carbon_intensity.py` |
+
+Regenerate (needs `pip install pycountry` for the carbon script):
+
+```bash
+python scripts/sample_azure_trace.py          # ~7 GB one-time download to ~/.cache/azure-trace/
+python scripts/prepare_carbon_intensity.py    # small; downloads the OWID CSV
+```
+
+Notes worth knowing (and defending at the check-in):
+- **The Azure blob URLs in most tutorials are dead** — the storage account disabled public
+  access (HTTP 409). The V2 trace now lives on the repo's GitHub Release `dataset-v2`.
+- **V2 is time-partitioned into 195 files of ~3.4h each** (all ~2.6M VMs per slice), so a
+  24h window spans ~7 consecutive files, not one. The sampler streams files in order and
+  stops as soon as the window is covered.
+- `cpu_pct` is the trace's per-5-min **average** utilization; `cores`/`memory_gb` are the
+  VM's provisioned values from the `vmtable` join. VM traces stand in for container usage —
+  same provisioned-vs-used math, different granularity (see [`docs/next-steps.md`](docs/next-steps.md)).
 
 ## Docker
 
