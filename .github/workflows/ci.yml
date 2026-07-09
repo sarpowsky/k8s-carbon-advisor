@@ -1,0 +1,51 @@
+# .github/workflows/ci.yml
+# Fast, cheap signal on every PR: lint + format-check + tests. No cloud creds and
+# no image build here — a PR should fail early and for free. The build → push →
+# deploy pipeline lives in cd.yml (Day 4), which runs only on merge to main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main] # main is protected-by-convention, but keep it verifiably green
+
+# One in-flight run per branch: a new push cancels the previous run instead of
+# queuing a stale one. Saves Actions minutes on rapid re-pushes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege: this workflow only reads the repo. No write scopes handed out.
+permissions:
+  contents: read
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # Install the app + dev tools from the same pins the app ships with, so CI
+      # tests exactly what runs in the container.
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      # Same three commands as `make lint` + `make test`, run directly on the
+      # runner's Python (no venv indirection needed in a throwaway CI box).
+      - name: Ruff lint
+        run: ruff check .
+
+      - name: Ruff format check
+        run: ruff format --check .
+
+      - name: Tests
+        run: pytest
