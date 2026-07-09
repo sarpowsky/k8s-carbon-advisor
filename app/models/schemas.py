@@ -1,10 +1,12 @@
 # app/models/schemas.py
-"""Pydantic request/response models. feature/data-pipeline adds the /regions
-schema; the full /analyze contract lands with feature/carbon-calc."""
+"""Pydantic request/response models. feature/data-pipeline added the /regions
+schema; feature/carbon-calc adds the full /analyze contract below."""
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
 
 
 class HealthResponse(BaseModel):
@@ -19,3 +21,89 @@ class RegionResponse(BaseModel):
     name: str
     gco2_per_kwh: float
     year: int  # the year this yearly-average intensity is from
+
+
+# --- POST /analyze — request ------------------------------------------------------
+
+
+class InlineSample(BaseModel):
+    """One point of a client-supplied usage series (inline mode)."""
+
+    timestamp: str | None = None  # optional label; the math only needs cpu_pct
+    cpu_pct: float = Field(ge=0, le=100)
+
+
+class Provisioned(BaseModel):
+    cores: int = Field(gt=0)
+    memory_gb: float = Field(gt=0)
+
+
+class Workload(BaseModel):
+    # dataset: pull the usage series (and default provisioning) from a bundled VM trace.
+    # inline: the client supplies the series directly.
+    source: Literal["dataset", "inline"]
+    vm_id: str | None = None  # required for dataset mode
+    samples: list[InlineSample] | None = None  # required for inline mode
+
+
+class AnalyzeRequest(BaseModel):
+    workload: Workload
+    # Optional in dataset mode (defaults to the VM's own provisioning); required inline.
+    provisioned: Provisioned | None = None
+    region: str  # ISO code; must exist in /regions
+    window_hours: int = Field(default=24, gt=0, le=168)
+
+    @model_validator(mode="after")
+    def _check_mode(self) -> AnalyzeRequest:
+        if self.workload.source == "dataset":
+            if not self.workload.vm_id:
+                raise ValueError("dataset mode requires workload.vm_id")
+        else:  # inline
+            if not self.workload.samples:
+                raise ValueError("inline mode requires a non-empty workload.samples")
+            if self.provisioned is None:
+                raise ValueError("inline mode requires provisioned cores/memory")
+        return self
+
+
+# --- POST /analyze — response -----------------------------------------------------
+
+
+class UtilizationOut(BaseModel):
+    avg_cpu_pct: float
+    p95_cpu_pct: float
+    max_cpu_pct: float
+
+
+class ProvisioningOut(BaseModel):
+    verdict: Literal["over_provisioned", "under_provisioned", "right_sized"]
+    recommended_cores: int
+    waste_ratio: float  # wasted / provisioned cores, 0..1
+
+
+class EnergyAssumptions(BaseModel):
+    watts_per_core: float  # interpolated at this workload's avg utilization
+    watts_per_core_min: float
+    watts_per_core_max: float
+    pue: float
+    hours_per_month: int
+    utilization_model: str
+
+
+class EnergyOut(BaseModel):
+    wasted_kwh_per_month: float
+    assumptions: EnergyAssumptions
+
+
+class CarbonOut(BaseModel):
+    region: str
+    grid_intensity_gco2_per_kwh: float
+    wasted_kgco2_per_month: float
+    note: str
+
+
+class AnalyzeResponse(BaseModel):
+    utilization: UtilizationOut
+    provisioning: ProvisioningOut
+    energy: EnergyOut
+    carbon: CarbonOut
