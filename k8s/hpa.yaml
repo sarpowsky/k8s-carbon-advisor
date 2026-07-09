@@ -1,0 +1,25 @@
+# k8s/hpa.yaml — the HorizontalPodAutoscaler. Watching this work is the week's real payoff:
+# load-test /analyze (it does genuine pandas work per request, so it actually burns CPU),
+# watch replicas climb past the 60% target, then watch the ~5-minute scale-down stabilization
+# window afterward — that delay is flap-prevention, and "why the delay?" is a great question
+# to field at the check-in (§9 experiment #3).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: carbon-advisor
+  labels:
+    app: carbon-advisor
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: carbon-advisor
+  minReplicas: 2 # never below 2 → self-healing stays demonstrable even at rest
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60 # percent of the CPU *request* (250m), not the limit
