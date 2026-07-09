@@ -1,0 +1,214 @@
+code,name,gco2_per_kwh,year
+AE,United Arab Emirates,467.5,2024
+AF,Afghanistan,131.3,2024
+AG,Antigua and Barbuda,594.6,2024
+AL,Albania,25.2,2024
+AM,Armenia,211.9,2025
+AO,Angola,185.4,2024
+AR,Argentina,346.0,2025
+AS,American Samoa,611.1,2024
+AT,Austria,116.9,2025
+AU,Australia,525.2,2025
+AW,Aruba,550.0,2024
+AZ,Azerbaijan,631.9,2025
+BA,Bosnia and Herzegovina,570.6,2025
+BB,Barbados,594.6,2024
+BD,Bangladesh,696.1,2025
+BE,Belgium,149.8,2025
+BF,Burkina Faso,562.1,2024
+BG,Bulgaria,275.6,2025
+BH,Bahrain,902.2,2024
+BI,Burundi,183.7,2024
+BJ,Benin,584.2,2024
+BM,Bermuda,639.3,2024
+BN,Brunei,892.1,2024
+BO,Bolivia,481.3,2025
+BR,Brazil,110.0,2025
+BS,Bahamas,653.3,2024
+BT,Bhutan,23.6,2024
+BW,Botswana,851.3,2024
+BY,Belarus,309.2,2025
+BZ,Belize,170.2,2024
+CA,Canada,190.7,2025
+CD,Democratic Republic of Congo,27.6,2024
+CF,Central African Republic,0.0,2023
+CG,Congo,716.1,2024
+CH,Switzerland,39.2,2025
+CI,Cote d'Ivoire,405.0,2024
+CK,Cook Islands,250.0,2024
+CL,Chile,289.5,2025
+CM,Cameroon,225.9,2024
+CN,China,525.3,2025
+CO,Colombia,186.8,2025
+CR,Costa Rica,24.2,2025
+CU,Cuba,642.8,2024
+CV,Cape Verde,461.5,2024
+CY,Cyprus,489.0,2025
+CZ,Czechia,401.5,2025
+DE,Germany,329.6,2025
+DJ,Djibouti,450.0,2024
+DK,Denmark,114.4,2025
+DM,Dominica,600.0,2023
+DO,Dominican Republic,537.5,2025
+DZ,Algeria,632.9,2024
+EC,Ecuador,159.0,2025
+EE,Estonia,319.1,2025
+EG,Egypt,563.2,2025
+EH,Western Sahara,666.7,2009
+ER,Eritrea,577.8,2024
+ES,Spain,153.6,2025
+ET,Ethiopia,23.1,2025
+FI,Finland,57.5,2025
+FJ,Fiji,278.3,2024
+FK,Falkland Islands,1000.0,2023
+FO,Faroe Islands,346.9,2023
+FR,France,41.4,2025
+GA,Gabon,523.1,2024
+GB,United Kingdom,217.4,2025
+GD,Grenada,666.7,2024
+GE,Georgia,145.9,2025
+GF,French Guiana,244.9,2023
+GH,Ghana,468.9,2024
+GI,Gibraltar,590.9,2024
+GL,Greenland,150.0,2024
+GM,Gambia,666.7,2024
+GN,Guinea,181.1,2024
+GP,Guadeloupe,497.0,2023
+GQ,Equatorial Guinea,644.3,2024
+GR,Greece,315.1,2025
+GT,Guatemala,301.5,2024
+GU,Guam,607.5,2024
+GW,Guinea-Bissau,625.0,2024
+GY,Guyana,644.9,2024
+HK,Hong Kong,675.5,2024
+HN,Honduras,322.1,2024
+HR,Croatia,158.5,2025
+HT,Haiti,534.9,2024
+HU,Hungary,163.0,2025
+ID,Indonesia,680.2,2024
+IE,Ireland,256.5,2025
+IL,Israel,492.7,2025
+IN,India,670.1,2025
+IQ,Iraq,683.1,2024
+IR,Iran,659.5,2025
+IS,Iceland,27.8,2024
+IT,Italy,284.8,2025
+JM,Jamaica,563.0,2024
+JO,Jordan,529.8,2024
+JP,Japan,477.3,2025
+KE,Kenya,95.4,2025
+KG,Kyrgyzstan,152.7,2025
+KH,Cambodia,498.9,2025
+KI,Kiribati,500.0,2024
+KM,Comoros,642.9,2023
+KN,Saint Kitts and Nevis,608.7,2024
+KP,North Korea,340.6,2024
+KR,South Korea,417.1,2025
+KW,Kuwait,635.3,2025
+KY,Cayman Islands,633.8,2024
+KZ,Kazakhstan,805.3,2025
+LA,Laos,232.1,2024
+LB,Lebanon,389.5,2024
+LC,Saint Lucia,650.0,2024
+LK,Sri Lanka,329.3,2025
+LR,Liberia,315.8,2024
+LS,Lesotho,20.8,2022
+LT,Lithuania,138.4,2025
+LU,Luxembourg,123.4,2025
+LV,Latvia,138.8,2025
+LY,Libya,826.8,2024
+MA,Morocco,596.4,2025
+MD,Moldova,633.1,2025
+ME,Montenegro,264.2,2025
+MG,Madagascar,432.1,2024
+MK,North Macedonia,441.4,2025
+ML,Mali,538.6,2024
+MM,Myanmar,503.0,2024
+MN,Mongolia,816.3,2025
+MO,Macao,474.4,2024
+MQ,Martinique,529.8,2023
+MR,Mauritania,512.1,2024
+MS,Montserrat,1000.0,2024
+MT,Malta,484.0,2025
+MU,Mauritius,642.2,2024
+MV,Maldives,611.8,2024
+MW,Malawi,54.6,2024
+MX,Mexico,474.0,2025
+MY,Malaysia,602.0,2025
+MZ,Mozambique,129.4,2024
+NA,Namibia,48.8,2024
+NC,New Caledonia,560.9,2024
+NE,Niger,673.7,2024
+NG,Nigeria,455.7,2025
+NI,Nicaragua,300.9,2024
+NL,Netherlands,253.6,2025
+NO,Norway,28.1,2025
+NP,Nepal,24.3,2024
+NR,Nauru,600.0,2024
+NZ,New Zealand,92.8,2025
+OM,Oman,544.5,2025
+PA,Panama,221.2,2024
+PE,Peru,238.2,2025
+PF,French Polynesia,430.6,2024
+PG,Papua New Guinea,513.7,2024
+PH,Philippines,588.3,2025
+PK,Pakistan,346.6,2025
+PL,Poland,588.6,2025
+PM,Saint Pierre and Miquelon,600.0,2023
+PR,Puerto Rico,654.7,2025
+PS,Palestine,414.1,2024
+PT,Portugal,127.9,2025
+PY,Paraguay,24.7,2025
+QA,Qatar,581.5,2025
+RE,Reunion,394.1,2023
+RO,Romania,250.8,2025
+RS,Serbia,695.8,2025
+RU,Russia,449.7,2025
+RW,Rwanda,354.0,2024
+SA,Saudi Arabia,692.0,2024
+SB,Solomon Islands,636.4,2024
+SC,Seychelles,555.6,2024
+SD,Sudan,153.7,2024
+SE,Sweden,35.3,2025
+SG,Singapore,497.1,2025
+SH,Saint Helena,1000.0,2023
+SI,Slovenia,183.3,2025
+SK,Slovakia,94.8,2025
+SL,Sierra Leone,47.6,2024
+SN,Senegal,540.0,2024
+SO,Somalia,511.6,2024
+SR,Suriname,321.8,2024
+SS,South Sudan,642.9,2024
+ST,Sao Tome and Principe,555.6,2023
+SV,El Salvador,139.3,2025
+SY,Syria,706.2,2024
+SZ,Eswatini,131.2,2024
+TC,Turks and Caicos Islands,629.6,2024
+TD,Chad,621.6,2024
+TG,Togo,422.5,2024
+TH,Thailand,545.7,2025
+TJ,Tajikistan,72.6,2025
+TL,East Timor,666.7,2024
+TM,Turkmenistan,1306.3,2024
+TN,Tunisia,560.3,2025
+TO,Tonga,571.4,2024
+TR,Turkey,474.7,2025
+TT,Trinidad and Tobago,681.7,2024
+TW,Taiwan,633.2,2025
+TZ,Tanzania,345.0,2024
+UA,Ukraine,250.5,2022
+UG,Uganda,58.5,2024
+US,United States,384.4,2025
+UY,Uruguay,80.4,2025
+UZ,Uzbekistan,1000.0,2025
+VC,Saint Vincent and the Grenadines,600.0,2024
+VE,Venezuela,85.9,2024
+VG,British Virgin Islands,647.1,2023
+VI,United States Virgin Islands,632.4,2023
+VN,Vietnam,460.7,2025
+VU,Vanuatu,500.0,2023
+WS,Samoa,375.0,2024
+YE,Yemen,592.4,2024
+ZA,South Africa,699.3,2025
+ZM,Zambia,119.7,2024
+ZW,Zimbabwe,384.0,2024
