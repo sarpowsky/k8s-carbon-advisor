@@ -7,7 +7,7 @@ A small **FastAPI** service that analyzes workload resource usage (CPU over time
 
 The app is a Week-1 Cloud & DevOps internship project. Its real purpose is the **DevOps lifecycle around it** — Git branch discipline, CI/CD with GitHub Actions, Docker, and observing Kubernetes behavior (scaling, restarts, resource limits) on GKE Autopilot. The service is stateless: both datasets are baked into the image and loaded into memory at startup, so it scales horizontally with zero coordination.
 
-> Status: **Day 2 — analyzer + carbon calculator.** All three endpoints are live: `GET /health`, `GET /regions`, and `POST /analyze` (rightsizing verdict + operational carbon estimate).
+> Status: **Day 3 — containerization.** All three endpoints are live (`GET /health`, `GET /regions`, `POST /analyze`) and the service ships as a multi-stage, non-root Docker image. CI + GKE deploy are next.
 
 ## Requirements
 
@@ -101,7 +101,32 @@ Notes worth knowing (and defending at the check-in):
 
 ## Docker
 
-_Added on `feature/dockerfile` (Day 3)._
+```bash
+make build       # docker build -t k8s-carbon-advisor:dev .
+make docker-run  # docker run --rm -p 8000:8000 k8s-carbon-advisor:dev
+# then: curl -s http://localhost:8000/health
+```
+
+The [`Dockerfile`](Dockerfile) is **multi-stage**: a `builder` stage resolves the
+pinned dependencies into a venv, and a fresh `runtime` stage copies only that venv
+plus the `app/` source — no pip, no compilers, no `tests/`/`scripts/`/`docs/`
+(kept out via [`.dockerignore`](.dockerignore)). Why multi-stage: smaller attack
+surface and faster image pulls, which shows up as quicker pod startup / HPA
+scale-up later. The container runs as a **non-root** user (`uid 999`) and defines a
+`HEALTHCHECK` (stdlib, hits `/health`) so `docker ps` shows liveness locally —
+in-cluster the Kubernetes probes supersede it.
+
+`WORKDIR` is `/app` and the package lands at `/app/app`, so `config.py`'s relative
+`data_dir` (`app/data`) resolves without any env override; `data_loaded` comes up
+`true` on boot.
+
+**Image size: ~327 MB.** pandas 3.0 + numpy are the dominant weight (~110 MB of
+deps). Multi-stage plus pruning the runtime venv (dropping pip/wheel, the bundled
+pandas/numpy test suites, and debug symbols from the compiled `.so` files) brings
+it down from ~436 MB — about a 25% cut. Getting under the original ~300 MB target
+would mean either changing the fixed base image (Alpine/distroless) or dropping
+`uvicorn[standard]`'s uvloop — both out of scope for Week 1 (see
+[`docs/next-steps.md`](docs/next-steps.md)).
 
 ## Deploy (GKE)
 

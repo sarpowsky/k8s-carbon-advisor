@@ -26,6 +26,23 @@ instead of in code. Revisit at the mentor check-in as "known next steps."
   test client is deprecated in favor of `httpx2`. Harmless for now (a warning, not a failure); revisit
   when the ecosystem settles rather than chasing a churny pin today.
 
+## Discovered during Day 3 (containerization — check-in material)
+
+- **Image landed at ~327 MB, over the ~300 MB target.** The `01_ARCHITECTURE.md` §6
+  estimate ("slim + pandas ~250 MB") predates the pinned **pandas 3.0 + numpy**, which
+  are ~110 MB of deps on their own. Multi-stage + venv pruning (drop pip/wheel, the
+  bundled pandas/numpy test suites, and `.so` debug symbols via `strip`) already cut it
+  from ~436 MB (−25%). The remaining levers each cross a Week-1 boundary, so they're
+  parked here:
+  - **Slimmer base** — Alpine (musl) or a distroless runtime instead of `python:3.12-slim`
+    (178 MB). Alpine needs musllinux wheels for numpy/pandas and can surprise; contradicts
+    the fixed `python:3.12-slim` stack choice.
+  - **Drop `uvicorn[standard]`** → plain `uvicorn` to shed uvloop/httptools/watchfiles.
+    `watchfiles` is only for `--reload` (dev), so it's dead weight in the image — but
+    changing a pin mid-week is exactly what §4 says not to do. Revisit deliberately.
+  - Dropping `.pyc` bytecode saves ~18 MB but only reaches ~309 MB (still over) while
+    slowing pod cold-start — not worth it.
+
 ## Discovered during Day 1 (dataset logistics — check-in material)
 
 - **Azure blob links are dead → GitHub Release.** The `azurepublicdatasettraces.blob.core.windows.net`
