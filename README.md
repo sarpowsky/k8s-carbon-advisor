@@ -7,7 +7,7 @@ A small **FastAPI** service that analyzes workload resource usage (CPU over time
 
 The app is a Week-1 Cloud & DevOps internship project. Its real purpose is the **DevOps lifecycle around it** — Git branch discipline, CI/CD with GitHub Actions, Docker, and observing Kubernetes behavior (scaling, restarts, resource limits) on GKE Autopilot. The service is stateless: both datasets are baked into the image and loaded into memory at startup, so it scales horizontally with zero coordination.
 
-> Status: **Day 1 — skeleton + data.** `GET /health` and `GET /regions` are live, backed by the bundled datasets. `POST /analyze` arrives on `feature/carbon-calc`.
+> Status: **Day 2 — analyzer + carbon calculator.** All three endpoints are live: `GET /health`, `GET /regions`, and `POST /analyze` (rightsizing verdict + operational carbon estimate).
 
 ## Requirements
 
@@ -32,6 +32,33 @@ curl -s http://localhost:8000/regions | head -c 200
 ```
 
 `data_loaded` reflects whether the bundled datasets loaded at startup; Kubernetes readiness gates on it so traffic never reaches a pod that failed to load its data.
+
+### `POST /analyze`
+
+Two input modes. **`dataset`** analyzes a bundled VM trace by `vm_id` (provisioning defaults to the VM's own, or override it for a "what-if"); **`inline`** takes your own CPU series and provisioned cores.
+
+```bash
+curl -s -X POST http://localhost:8000/analyze \
+  -H 'content-type: application/json' \
+  -d '{"workload":{"source":"dataset","vm_id":"sample-0000"},"region":"TR"}'
+```
+
+```json
+{
+  "utilization": { "avg_cpu_pct": 0.98, "p95_cpu_pct": 5.87, "max_cpu_pct": 21.05 },
+  "provisioning": { "verdict": "over_provisioned", "recommended_cores": 1, "waste_ratio": 0.75 },
+  "energy": {
+    "wasted_kwh_per_month": 1.8478,
+    "assumptions": { "watts_per_core": 0.767, "pue": 1.1, "utilization_model": "linear", "hours_per_month": 730 }
+  },
+  "carbon": {
+    "region": "TR", "grid_intensity_gco2_per_kwh": 474.7, "wasted_kgco2_per_month": 0.8771,
+    "note": "Operational energy only; embodied carbon (SCI 'M' term) excluded. Grid intensity is a yearly national average, not real-time."
+  }
+}
+```
+
+The recommendation sizes to **p95 + ~30% headroom** (not the average — sizing to the mean throttles peaks), and the response **echoes every assumption** so the estimate is auditable. The carbon math (`wasted cores → watts → kWh/month → kgCO₂`) lives as pure functions in [`app/services/carbon_calculator.py`](app/services/carbon_calculator.py); coefficients and their sources are in [`app/core/constants.py`](app/core/constants.py) and are env-overridable (e.g. `ADVISOR_PUE`).
 
 ## Development
 
