@@ -10,15 +10,21 @@ authenticate to GCP **with no downloaded key file**. Region is `europe-west3` (F
 > there is **nothing to store** — every value ends up in a repo *variable*, not a secret.
 > ~30 min of setup, and it's the single most "professional" thing in the pipeline.
 
-## 0. Prerequisites
+## 0. Prerequisites — install the toolchain (CachyOS / Arch)
+
+`docker` and `gh` are already here; `gcloud`, `kubectl`, and the GKE auth plugin are not. On
+Arch, `kubectl` is in the official repos while `gcloud` + its components come from the AUR
+(via `paru`). Gotcha: an **AUR-installed `gcloud` disables `gcloud components install …`** — the
+auth plugin is therefore a separate AUR package, not a component subcommand.
 
 ```bash
-gcloud --version                 # gcloud installed
-gcloud auth login                # if not already
-gcloud auth application-default login
-gh auth status                   # gh authenticated to sarpowsky/k8s-carbon-advisor
-# kubectl needs the GKE auth plugin:
-gcloud components install gke-gcloud-auth-plugin
+sudo pacman -S kubectl
+paru -S google-cloud-cli google-cloud-cli-component-gke-gcloud-auth-plugin
+
+gcloud --version                       # confirm gcloud is on PATH
+gcloud auth login                      # opens a browser; pick your Google account
+gcloud auth application-default login  # ADC — used by client libraries
+gh auth status                         # already authed to sarpowsky/k8s-carbon-advisor
 ```
 
 Merge the `feature/k8s-manifests` PR first, then `git pull` on `main` so `k8s/` exists
@@ -27,7 +33,7 @@ locally — step 5 applies those files.
 ## 1. Variables (edit PROJECT_ID, then paste the whole block)
 
 ```bash
-export PROJECT_ID="CHANGE_ME"                 # <-- your GCP project id
+export PROJECT_ID="k8scarbon"                 # <-- your GCP project id (ours: k8scarbon)
 export REGION="europe-west3"
 export AR_REPO="carbon-advisor"               # Artifact Registry repo name
 export CLUSTER="carbon-advisor"               # GKE Autopilot cluster name
@@ -133,6 +139,12 @@ kubectl apply -f k8s/service.yaml -f k8s/hpa.yaml
 
 kubectl rollout status deployment/carbon-advisor --timeout=180s
 kubectl get pods -l app=carbon-advisor      # expect 2 Running
+
+# Re-pushing :manual after a fix? The tag is mutable and the pull policy defaults to
+# IfNotPresent, so the node happily re-runs the OLD cached layer and you debug a ghost.
+# Roll by digest to force the real thing (this is why CD pins an immutable :<git-sha>):
+#   DIGEST=$(gcloud artifacts docker images describe "${IMAGE}:manual" --format='value(image_summary.digest)')
+#   kubectl set image deployment/carbon-advisor app="${IMAGE}@${DIGEST}"
 kubectl port-forward svc/carbon-advisor 8080:80 &
 sleep 2 && curl -s localhost:8080/health && echo
 kill %1   # stop the port-forward

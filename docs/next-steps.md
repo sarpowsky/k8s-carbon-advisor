@@ -26,6 +26,25 @@ instead of in code. Revisit at the mentor check-in as "known next steps."
   test client is deprecated in favor of `httpx2`. Harmless for now (a warning, not a failure); revisit
   when the ecosystem settles rather than chasing a churny pin today.
 
+## Discovered during Day 4 (GKE bootstrap — check-in material)
+
+- **`runAsNonRoot: true` + `USER app` = pods that never start.** The first apply put both pods in
+  `CreateContainerConfigError`: *"container has runAsNonRoot and image has non-numeric user (app),
+  cannot verify user is non-root"*. The kubelet enforces `runAsNonRoot` **before** starting the
+  container, so it can't read `/etc/passwd` to resolve a username → an unverifiable name is treated
+  as a failure, not a maybe. Fixed by pinning `--uid 10001` in the Dockerfile and using `USER 10001`.
+  Same user, but now the image is self-describing. Good demo point: the container ran fine under
+  `docker run` all of Day 3 — the constraint is Kubernetes', not Docker's, which is exactly why
+  "works locally" isn't the bar.
+- **Mutable tag + `IfNotPresent` = the node serves you a stale image.** After rebuilding `:manual`
+  with the fix, a plain restart would have re-run the *old* cached layer ("Image ... already present
+  on machine"). Rolled by `@sha256:` digest instead. This is the same silent-drift trap the
+  `deployment.yaml` comment warns about, met in the wild — and it's *why* CD pins `:<git-sha>`.
+- **Autopilot did NOT normalize requests up to limits** — pods kept `cpu: 250m/500m`,
+  `memory: 256Mi/512Mi`, so pod bursting is available on this cluster version (1.35). The HPA
+  baseline is therefore the 250m request as designed, not the limit. Resolves the open question in
+  the `deployment.yaml` resources comment; Autopilot did inject `ephemeral-storage: 1Gi` on its own.
+
 ## Discovered during Day 3 (containerization — check-in material)
 
 - **Image landed at ~327 MB, over the ~300 MB target.** The `01_ARCHITECTURE.md` §6
