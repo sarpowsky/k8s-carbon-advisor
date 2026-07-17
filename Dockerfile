@@ -53,8 +53,12 @@ FROM python:3.12-slim AS runtime
 
 # Least privilege: never run the server as root. A dedicated system user with no
 # login shell owns the process; if the app is compromised it has no host power.
-RUN groupadd --system app \
- && useradd --system --gid app --home-dir /app --shell /usr/sbin/nologin app
+# The UID is pinned numerically because the kubelet checks `runAsNonRoot` BEFORE the
+# container starts — it never reads /etc/passwd, so a name-only `USER app` is
+# unverifiable and the pod dies with CreateContainerConfigError. 10001 sits above the
+# distro's system range, so it can't collide with a base-image user.
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
 
 # PYTHONUNBUFFERED: flush stdout/stderr immediately so `kubectl logs` is live.
 ENV PATH="/opt/venv/bin:$PATH" \
@@ -70,7 +74,9 @@ WORKDIR /app
 # /app/app/data. tests/, scripts/, docs/, .git are excluded via .dockerignore.
 COPY app ./app
 
-USER app
+# Numeric, not `app` — see the useradd note above. Same user either way; only this
+# form is verifiable by the kubelet's runAsNonRoot admission check.
+USER 10001
 EXPOSE 8000
 
 # K8s liveness/readiness probes supersede this in-cluster, but it makes container

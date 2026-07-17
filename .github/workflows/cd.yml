@@ -1,0 +1,81 @@
+# .github/workflows/cd.yml
+# Continuous deployment: on every push to main, build the image, push it to Artifact
+# Registry, and roll the GKE Deployment to the new SHA. This is the counterpart to ci.yml
+# (which stays credential-free and only lints+tests). Everything cloud-touching lives here.
+#
+# Auth is Workload Identity Federation (OIDC) — GitHub mints a short-lived token, GCP
+# exchanges it for scoped credentials. There are NO stored secrets: every value below is a
+# non-sensitive repository *variable* (vars.*), which is the whole payoff of WIF. See
+# docs/gcp-setup.md for the one-time plumbing that creates the provider + service account.
+#
+# HOLD: do not merge this to main until that plumbing exists and the Deployment has been
+# applied once (docs/gcp-setup.md steps run to completion). Merging early makes this run
+# and fail on the next push, turning main red.
+name: CD
+
+on:
+  push:
+    branches: [main]
+
+# Never cancel a half-finished deploy — a cancelled rollout can leave pods mid-swap.
+# (ci.yml cancels stale runs; a deploy is the opposite case.)
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # REQUIRED: lets the job mint the OIDC token WIF exchanges for GCP creds.
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      # Full image path, assembled from repo variables. carbon-advisor is the image name;
+      # the registry host is <region>-docker.pkg.dev.
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.AR_REPO }}/carbon-advisor
+    steps:
+      - uses: actions/checkout@v4
+
+      # Exchange GitHub's OIDC token for GCP credentials. No JSON key anywhere — the
+      # provider was locked to this repo by an attribute-condition during setup.
+      - id: auth
+        name: Authenticate to GCP (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+
+      # Puts gcloud on PATH and installs the GKE auth plugin kubectl needs.
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      # Teach docker to authenticate to our regional Artifact Registry using the creds above.
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
+
+      # Two tags: the immutable :<sha> is what the Deployment actually pins (traceable,
+      # rollback-able); :latest is a convenience pointer for humans, never referenced by a
+      # manifest.
+      - name: Build & push image
+        run: |
+          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
+
+      # Writes a kubeconfig scoped to the Autopilot cluster (location = region for Autopilot).
+      - name: Get GKE credentials
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GCP_REGION }}
+
+      # Deploy = patch the image on the existing Deployment, then BLOCK on the rollout.
+      # `set image` (not `apply -f k8s/`) keeps manifests declarative in git while the tag
+      # stays dynamic; `rollout status` makes the job fail if the new pods crash-loop, so a
+      # green pipeline genuinely means a healthy deployment — not just a successful push.
+      # The container is named `app` in k8s/deployment.yaml; that's what we patch here.
+      - name: Roll the Deployment to the new image
+        run: |
+          kubectl set image deployment/carbon-advisor app="$IMAGE:${{ github.sha }}"
+          kubectl rollout status deployment/carbon-advisor --timeout=120s
