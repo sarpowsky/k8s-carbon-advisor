@@ -1,0 +1,19 @@
+# k8s/service.yaml — a stable in-cluster address in front of the 2 pods. ClusterIP (not
+# LoadBalancer) on purpose: a LoadBalancer provisions a billed public IP that costs money
+# even while idle. For the demo we reach the Service with `kubectl port-forward` (free); if
+# a public URL is wanted for the check-in, create a LoadBalancer that morning and delete it
+# right after (§7).
+apiVersion: v1
+kind: Service
+metadata:
+  name: carbon-advisor
+  labels:
+    app: carbon-advisor
+spec:
+  type: ClusterIP
+  selector:
+    app: carbon-advisor # routes to every pod carrying this label — i.e. the Deployment's pods
+  ports:
+    - name: http
+      port: 80 # the Service's port …
+      targetPort: http # … forwarded to the container's named 'http' port (8000)

@@ -1,0 +1,78 @@
+# k8s/deployment.yaml — the centerpiece. Runs the carbon-advisor image as 2 replicas
+# so pod-kill self-healing is visible without downtime (Day-5 experiment #1).
+#
+# The requests/limits below are the app dogfooding its own subject: requests are the
+# scheduling guarantee, limits the ceiling. Over the CPU limit a container is throttled;
+# over the memory limit it's OOMKilled — which is exactly experiment #2 (drop the memory
+# limit, watch the kill). The gap between requests and limits IS the burst headroom this
+# service measures for other people's workloads.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carbon-advisor
+  labels:
+    app: carbon-advisor
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: carbon-advisor
+  template:
+    metadata:
+      labels:
+        app: carbon-advisor
+    spec:
+      # Least privilege at the pod level, echoing the non-root USER in the Dockerfile.
+      # Autopilot enforces a non-root, no-escalation posture anyway — spelling it out here
+      # makes the guarantee explicit and keeps the manifest honest on a Standard cluster too.
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app # CD patches THIS container: `kubectl set image deployment/carbon-advisor app=...`
+          # Placeholder path — swap REGION / PROJECT_ID / REPO for your Artifact Registry
+          # coordinates before the first manual `kubectl apply`. The :latest tag is only a
+          # bootstrap; CD immediately moves this to an immutable :<git-sha> via `kubectl set
+          # image`. Never hand-edit it back to :latest — mutable tags = silent drift and no
+          # clean rollback (§7).
+          image: REGION-docker.pkg.dev/PROJECT_ID/REPO/carbon-advisor:latest
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            # Note for Autopilot: unless pod bursting is available on the cluster version it
+            # may normalize requests up to equal limits. Verify with `kubectl get pod -o yaml`
+            # after apply and log it (§9) — it shifts the HPA baseline, since 60% is measured
+            # against the CPU *request*, not the limit.
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          # Both probes hit /health but answer different questions:
+          #   readiness — "should traffic go here yet?"  Fails → pod pulled from the Service.
+          #   liveness  — "is this pod wedged?"          Fails → kubelet restarts the container.
+          # Readiness reacts fast so we never route to a pod whose startup data-load failed
+          # (that's precisely what /health's data_loaded reports); liveness is deliberately
+          # less twitchy (longer period, higher threshold) so a brief blip doesn't trigger a
+          # needless restart.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5 # pandas load is fast but nonzero
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            failureThreshold: 5
