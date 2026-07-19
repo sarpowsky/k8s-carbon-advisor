@@ -279,13 +279,17 @@ Dry-ran once end-to-end; every command below executed clean. Times are the *narr
 (the commands themselves are near-instant). **Pre-flight:** the cluster is torn down for cost, so
 recreate it first — `gcloud container clusters create-auto carbon-advisor --location europe-west3`,
 then the [`docs/gcp-setup.md`](gcp-setup.md) §6 bootstrap apply — and start a
-`kubectl port-forward svc/carbon-advisor 8080:80` in a spare pane.
+`kubectl port-forward svc/carbon-advisor 8080:80` in a spare pane. Then reconcile main's CD
+history: the merge that added this log ran CD while the cluster was gone, so run `29695705810` is
+red at *Get GKE credentials* (build+push passed, rollout skipped). Once the cluster is back,
+`gh run rerun 29695705810` re-runs it against `8ecf863` — get-creds and rollout now succeed — so
+the pipeline reads green for the demo.
 
 | # | Section (time) | Commands / what to show |
 |---|---|---|
 | 1 | **What it does** (2m) | Frame the problem (FinOps rightsizing + carbon). One live call: open `http://localhost:8080/docs`, or `curl -s localhost:8080/analyze -X POST -H 'content-type: application/json' -d '{"workload":{"source":"dataset","vm_id":"sample-0000"},"region":"TR"}'`. Point at the echoed `assumptions` block — "an estimator that hides its assumptions is a toy." |
-| 2 | **How it's built** (2m) | `git log --graph --oneline --all`; `gh pr list --state merged` (7 PRs, clean feature branches); the decision-log table in [`01_ARCHITECTURE.md` §10](context/01_ARCHITECTURE.md). |
-| 3 | **The pipeline** (2m) | `gh run list --workflow=cd.yml` → a green 1m49s run; `gh run view <id>`. Optional live flourish: merge the open `docs/observations` PR and watch CI (on the PR) then CD (`rollout status`) fire. |
+| 2 | **How it's built** (2m) | `git log --graph --oneline --all`; `gh pr list --state merged` (8 PRs, clean feature branches); the decision-log table in [`01_ARCHITECTURE.md` §10](context/01_ARCHITECTURE.md). |
+| 3 | **The pipeline** (2m) | `gh run list --workflow=cd.yml` → recent runs green: the reconciled `8ecf863` run (see pre-flight) and PR #7's green 1m49s run on `89ebcbf`; `gh run view <id>`. Optional live flourish: push a one-line doc commit via a quick PR to `main` and watch CI (on the PR) then CD (`rollout status`) fire — skip it if you'd rather not run CD live. |
 | 4 | **Kubernetes behaviour** (3m) | Walk this log. Live self-heal: `kubectl get pods` → `kubectl delete pod <name> --wait=false` → `kubectl get pods -w` (replacement Ready in ~10s). Then talk through the OOMKill and HPA sections here rather than re-running them (they take minutes). |
 | 5 | **Honest limits + next steps** (1m) | The "Known simplifications" from the carbon method; the scorecard above; [`next-steps.md`](next-steps.md) (Electricity Maps, live metrics, Helm/ArgoCD). |
 
