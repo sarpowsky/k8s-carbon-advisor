@@ -25,6 +25,16 @@ instead of in code. Revisit at the mentor check-in as "known next steps."
 - **Starlette `TestClient` deprecation warning** — Starlette 1.3 warns that using `httpx` with the
   test client is deprecated in favor of `httpx2`. Harmless for now (a warning, not a failure); revisit
   when the ecosystem settles rather than chasing a churny pin today.
+- **CI/CD actions emit a Node-20 deprecation annotation (non-fatal).** `actions/checkout@v4` (both
+  workflows) and the three `google-github-actions/*@v2` steps in `cd.yml` (`auth`, `setup-gcloud`,
+  `get-gke-credentials`) declare the Node 20 runtime that GitHub is retiring; the runner already
+  force-runs them on Node 24 and just prints a warning. **Decision: don't bump yet.** It's cosmetic —
+  the actions work — and the current majors are a real jump (`checkout` is now **v7**, the three
+  google actions **v3**) whose input/behaviour changes would mean re-validating the WIF auth flow.
+  Churning a green, proven CD right before the mentor check-in trades the pipeline's fiddliest, most
+  valuable part for warning-cleanup with zero functional gain. Revisit at the next maintenance window
+  (or when GitHub hard-fails Node 20): bump `actions/checkout@v4 → v5`+ and `google-github-actions/*@v2
+  → v3`, then re-run CD once on a throwaway commit to confirm auth + rollout still pass.
 
 ## Discovered during Day 4 (GKE bootstrap — check-in material)
 
