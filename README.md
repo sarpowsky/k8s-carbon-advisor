@@ -1,5 +1,10 @@
 # Kubernetes Resource & Carbon Advisor
 
+[![CI](https://github.com/sarpowsky/k8s-carbon-advisor/actions/workflows/ci.yml/badge.svg)](https://github.com/sarpowsky/k8s-carbon-advisor/actions/workflows/ci.yml)
+[![CD](https://github.com/sarpowsky/k8s-carbon-advisor/actions/workflows/cd.yml/badge.svg)](https://github.com/sarpowsky/k8s-carbon-advisor/actions/workflows/cd.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+![Deploy: GKE Autopilot](https://img.shields.io/badge/deploy-GKE%20Autopilot-4285F4)
+
 A small **FastAPI** service that analyzes workload resource usage (CPU over time) and reports:
 
 1. **Waste analysis** — how over-/under-provisioned a workload is versus actual usage (FinOps rightsizing).
@@ -7,7 +12,13 @@ A small **FastAPI** service that analyzes workload resource usage (CPU over time
 
 The app is a Week-1 Cloud & DevOps internship project. Its real purpose is the **DevOps lifecycle around it** — Git branch discipline, CI/CD with GitHub Actions, Docker, and observing Kubernetes behavior (scaling, restarts, resource limits) on GKE Autopilot. The service is stateless: both datasets are baked into the image and loaded into memory at startup, so it scales horizontally with zero coordination.
 
-> Status: **Day 3 — containerization.** All three endpoints are live (`GET /health`, `GET /regions`, `POST /analyze`) and the service ships as a multi-stage, non-root Docker image. CI + GKE deploy are next.
+**Architecture at a glance:** FastAPI (uvicorn, one worker per pod) → stateless pods → a GKE
+Autopilot Deployment behind a ClusterIP, fronted by an HPA. CI (ruff + pytest + a no-push image
+build) gates every PR; CD (Workload Identity Federation → build → push → `kubectl rollout`)
+ships every merge to `main`. Full design rationale is in [`docs/context/`](docs/context/) and the
+one-line decision log is [`01_ARCHITECTURE.md` §10](docs/context/01_ARCHITECTURE.md).
+
+> Status: **Week 1 complete.** All three endpoints live (`GET /health`, `GET /regions`, `POST /analyze`), shipped as a multi-stage non-root image, CI green on every PR, and CD auto-deploying to GKE Autopilot on merge to `main`. Observed Kubernetes behavior (self-heal, OOMKill, HPA scaling) is logged in [`docs/observations.md`](docs/observations.md).
 
 ## Requirements
 
@@ -42,6 +53,24 @@ curl -s -X POST http://localhost:8000/analyze \
   -H 'content-type: application/json' \
   -d '{"workload":{"source":"dataset","vm_id":"sample-0000"},"region":"TR"}'
 ```
+
+Or **inline** mode — bring your own CPU series and provisioned size:
+
+```bash
+curl -s -X POST http://localhost:8000/analyze \
+  -H 'content-type: application/json' \
+  -d '{"workload":{"source":"inline","samples":[{"cpu_pct":12.5},{"cpu_pct":8.0},{"cpu_pct":31.2}]},
+       "provisioned":{"cores":4,"memory_gb":16},"region":"DE"}'
+```
+
+**Payload shapes at a glance** (`region` is always an ISO country code that exists in `/regions`):
+
+| Mode | Body |
+|---|---|
+| `dataset` | `{"workload":{"source":"dataset","vm_id":"sample-0000"},"region":"TR"}` — provisioning is read from the VM's own row; add a `"provisioned"` block to override it for a what-if. |
+| `inline` | `{"workload":{"source":"inline","samples":[{"cpu_pct":…}, …]},"provisioned":{"cores":4,"memory_gb":16},"region":"DE"}` — `samples` replaces `vm_id`, and `provisioned` is **required**. |
+
+The one gotcha: `inline` uses `samples` (a list of `{"cpu_pct": …}`), `dataset` uses `vm_id` — never both.
 
 ```json
 {
@@ -112,9 +141,12 @@ pinned dependencies into a venv, and a fresh `runtime` stage copies only that ve
 plus the `app/` source — no pip, no compilers, no `tests/`/`scripts/`/`docs/`
 (kept out via [`.dockerignore`](.dockerignore)). Why multi-stage: smaller attack
 surface and faster image pulls, which shows up as quicker pod startup / HPA
-scale-up later. The container runs as a **non-root** user (`uid 999`) and defines a
-`HEALTHCHECK` (stdlib, hits `/health`) so `docker ps` shows liveness locally —
-in-cluster the Kubernetes probes supersede it.
+scale-up later. The container runs as a **non-root** user (`uid 10001`, pinned
+*numerically* so Kubernetes' `runAsNonRoot` admission check can verify it without
+reading `/etc/passwd` — a name-only `USER` fails admission; see
+[`docs/observations.md`](docs/observations.md) incident A) and defines a `HEALTHCHECK`
+(stdlib, hits `/health`) so `docker ps` shows liveness locally — in-cluster the
+Kubernetes probes supersede it.
 
 `WORKDIR` is `/app` and the package lands at `/app/app`, so `config.py`'s relative
 `data_dir` (`app/data`) resolves without any env override; `data_loaded` comes up
@@ -130,7 +162,38 @@ would mean either changing the fixed base image (Alpine/distroless) or dropping
 
 ## Deploy (GKE)
 
-_Added on `feature/k8s-manifests` + `feature/cd-pipeline` (Day 4)._
+The service runs on **GKE Autopilot** (`europe-west3`). Deployment is fully automated: a merge
+to `main` triggers [`cd.yml`](.github/workflows/cd.yml), which authenticates to GCP via
+**Workload Identity Federation** (OIDC — no stored key files), builds and pushes the image to
+Artifact Registry tagged with the commit SHA, then rolls the Deployment and **blocks on
+`kubectl rollout status`** — so a crash-looping release fails the pipeline instead of going
+live. The manifest pins an immutable `:<git-sha>` (never `:latest`), so what's deployed is
+always traceable to a commit and rollbacks are exact.
+
+Manifests live in [`k8s/`](k8s/):
+
+| File | What / why |
+|---|---|
+| [`deployment.yaml`](k8s/deployment.yaml) | 2 replicas; requests `250m`/`256Mi`, limits `500m`/`512Mi` — the gap **is** the burst headroom the app measures for others; readiness + liveness both hit `/health`. |
+| [`service.yaml`](k8s/service.yaml) | `ClusterIP` on purpose — a `LoadBalancer` bills a public IP even while idle; demos reach it via port-forward. |
+| [`hpa.yaml`](k8s/hpa.yaml) | min 2 / max 5, target 60 % CPU **of the request** (250m, not the 500m limit). |
+
+Reach the running service without a public IP:
+
+```bash
+kubectl port-forward svc/carbon-advisor 8080:80
+curl -s http://localhost:8080/health
+```
+
+**One-time cloud setup** (project, Artifact Registry, Autopilot cluster, WIF) is fully scripted
+in [`docs/gcp-setup.md`](docs/gcp-setup.md). To **recreate from scratch** — the cluster is torn
+down as the Day-5 cost-hygiene default, and standing it back up in minutes is itself a flex —
+re-run that doc's step 4 (create the cluster) and its §6 bootstrap apply (which renders the
+manifest's placeholder image to the real registry path for the first deploy); after that, every
+push to `main` keeps the Deployment current via CD.
+
+Kubernetes behavior under failure and load (self-heal, OOMKill, HPA scaling) is documented with
+real `kubectl` output in [`docs/observations.md`](docs/observations.md).
 
 ## Project docs
 
