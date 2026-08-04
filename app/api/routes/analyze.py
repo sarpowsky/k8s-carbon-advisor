@@ -27,10 +27,17 @@ from app.services import waste_analyzer as wa
 
 router = APIRouter(tags=["analyze"])
 
-CARBON_NOTE = (
-    "Operational energy only; embodied carbon (SCI 'M' term) excluded. "
-    "Grid intensity is a yearly national average, not real-time."
-)
+# The note must track where the intensity actually came from — keeping the "yearly
+# average" claim while serving a live reading would make the response lie about itself.
+NOTE_PREFIX = "Operational energy only; embodied carbon (SCI 'M' term) excluded. "
+INTENSITY_NOTES: dict[str, str] = {
+    "yearly_average": "Grid intensity is a yearly national average, not real-time.",
+    "live": "Grid intensity is a real-time reading from Electricity Maps.",
+    "live_stale": (
+        "Grid intensity is the last successful Electricity Maps reading; refreshing it is "
+        "currently failing, so this value may be out of date."
+    ),
+}
 
 
 @router.post("/analyze", response_model=AnalyzeResponse)
@@ -40,10 +47,15 @@ async def analyze(req: AnalyzeRequest, request: Request) -> AnalyzeResponse:
         # Data failed to load at startup; readiness (/health) already reflects this.
         raise HTTPException(status_code=503, detail="data not loaded")
 
-    # Region must be known — it supplies the grid intensity for the carbon step.
-    intensity = store.region_intensity(req.region)
-    if intensity is None:
+    # Region must be known — it supplies the grid intensity for the carbon step. The CSV
+    # stays the region *catalog* (it's what /regions lists), so an unknown code is still a
+    # 404 here regardless of what the live provider could or couldn't answer.
+    average = store.region_intensity(req.region)
+    if average is None:
         raise HTTPException(status_code=404, detail=f"unknown region: {req.region}")
+    # Upgrade to a live reading where possible; this falls back to `average` on any
+    # failure, so it never turns someone else's outage into our 5xx.
+    intensity = await request.app.state.intensity.get(req.region, average)
 
     # Resolve the usage series and provisioned cores per input mode.
     if req.workload.source == "dataset":
@@ -72,7 +84,7 @@ async def analyze(req: AnalyzeRequest, request: Request) -> AnalyzeResponse:
     )
     watts = cc.wasted_watts(wasted_cores, w_per_core, settings.pue)
     kwh = cc.monthly_kwh(watts)
-    kgco2 = cc.monthly_kgco2(kwh, intensity)
+    kgco2 = cc.monthly_kgco2(kwh, intensity.gco2_per_kwh)
 
     return AnalyzeResponse(
         utilization=UtilizationOut(
@@ -98,8 +110,11 @@ async def analyze(req: AnalyzeRequest, request: Request) -> AnalyzeResponse:
         ),
         carbon=CarbonOut(
             region=req.region,
-            grid_intensity_gco2_per_kwh=intensity,
+            grid_intensity_gco2_per_kwh=intensity.gco2_per_kwh,
+            source=intensity.source,
+            updated_at=intensity.updated_at,
+            is_estimated=intensity.is_estimated,
             wasted_kgco2_per_month=round(kgco2, 4),
-            note=CARBON_NOTE,
+            note=NOTE_PREFIX + INTENSITY_NOTES[intensity.source],
         ),
     )

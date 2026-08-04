@@ -98,6 +98,12 @@ class EnergyOut(BaseModel):
 class CarbonOut(BaseModel):
     region: str
     grid_intensity_gco2_per_kwh: float
+    # Provenance of the number above. "live" = a fresh Electricity Maps reading;
+    # "live_stale" = the last good reading, served because a refresh failed;
+    # "yearly_average" = the bundled CSV (no token, or the live path fell back).
+    source: Literal["live", "live_stale", "yearly_average"]
+    updated_at: str | None = None  # upstream timestamp; live readings only
+    is_estimated: bool | None = None  # upstream modelled the value rather than measuring it
     wasted_kgco2_per_month: float
     note: str
 

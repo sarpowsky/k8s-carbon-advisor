@@ -81,7 +81,8 @@ The one gotcha: `inline` uses `samples` (a list of `{"cpu_pct": …}`), `dataset
     "assumptions": { "watts_per_core": 0.767, "pue": 1.1, "utilization_model": "linear", "hours_per_month": 730 }
   },
   "carbon": {
-    "region": "TR", "grid_intensity_gco2_per_kwh": 474.7, "wasted_kgco2_per_month": 0.8771,
+    "region": "TR", "grid_intensity_gco2_per_kwh": 474.7, "source": "yearly_average",
+    "updated_at": null, "is_estimated": null, "wasted_kgco2_per_month": 0.8771,
     "note": "Operational energy only; embodied carbon (SCI 'M' term) excluded. Grid intensity is a yearly national average, not real-time."
   }
 }
@@ -99,6 +100,20 @@ make clean     # remove .venv and caches
 ```
 
 Configuration is env-driven via `pydantic-settings` — every setting is overridable by an `ADVISOR_`-prefixed environment variable (the Kubernetes-native config pattern).
+
+### Real-time grid intensity (optional)
+
+By default `/analyze` uses the bundled **yearly national average** from `carbon_intensity.csv`. Supply an [Electricity Maps](https://portal.electricitymaps.com/) API token and it upgrades to a **live reading**, cached per zone. The live path is strictly additive: with no token — the default, and what CI runs — the app behaves exactly as before and makes no outbound requests.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ADVISOR_ELECTRICITY_MAPS_TOKEN` | *(unset)* | API token. Unset ⇒ live path disabled. Supply via a K8s Secret; never commit it. |
+| `ADVISOR_ELECTRICITY_MAPS_BASE_URL` | `https://api.electricitymap.org/v3` | Versioned base URL (EM's docs currently disagree on v3 vs v4 — see the design note). |
+| `ADVISOR_CARBON_INTENSITY_TTL_S` | `1800` | Cache TTL. Upstream refreshes hourly; the free tier allows 50 req/h. |
+| `ADVISOR_ELECTRICITY_MAPS_TIMEOUT_S` | `3.0` | Per-attempt cap. No retry — the CSV fallback *is* the retry path. |
+| `ADVISOR_ELECTRICITY_MAPS_ZONES` | *(empty)* | Optional zone allowlist. The free tier entitles **one** zone; set it to avoid spending a round trip earning a 403 for the rest. |
+
+Every response says where its number came from — `carbon.source` is `live`, `live_stale` (last good reading, refresh failing), or `yearly_average` — and the `note` tracks it. **The upstream can never fail an `/analyze` request:** a missing token, bad key, un-entitled zone, quota exhaustion, timeout or malformed payload all fall back to the yearly average and return 200. Design rationale: [`docs/design-notes/electricity-maps.md`](docs/design-notes/electricity-maps.md).
 
 ## Data
 
