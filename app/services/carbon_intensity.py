@@ -121,8 +121,12 @@ class IntensityProvider:
 
             try:
                 intensity = await self._fetch(zone)
-            except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
-                # Deliberately broad: *any* upstream problem is a fallback, not a 5xx.
+            except Exception as exc:
+                # Intentionally bare: the guarantee is that *nothing* in here reaches the
+                # caller, so listing types would be a promise with holes in it (a malformed
+                # base URL raises httpx.InvalidURL, outside HTTPError; a bug of ours raises
+                # anything at all). The repr keeps the cause visible in logs either way, and
+                # CancelledError is a BaseException, so real cancellation still propagates.
                 # Logged once per negative-cache window, not once per request.
                 logger.warning("live carbon intensity unavailable for zone %s: %r", zone, exc)
                 state.retry_after = self._now() + NEGATIVE_TTL_S

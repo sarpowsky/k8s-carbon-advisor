@@ -225,6 +225,20 @@ def test_unusable_payload_falls_back_to_the_average(payload: dict) -> None:
     assert result.gco2_per_kwh == pytest.approx(AVERAGE)
 
 
+def test_an_unexpected_exception_still_degrades_rather_than_propagating() -> None:
+    # The guarantee is absolute: nothing from in here reaches the caller, including
+    # exception types we never anticipated (a bad base URL, or a bug of our own).
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise RuntimeError("something nobody predicted")
+
+    provider, _, _ = _build(boom)
+
+    result = asyncio.run(provider.get("DE", AVERAGE))
+
+    assert result.source == "yearly_average"
+    assert result.gco2_per_kwh == pytest.approx(AVERAGE)
+
+
 def test_non_json_body_falls_back_to_the_average() -> None:
     provider, _, _ = _build(lambda request: httpx.Response(200, text="<html>gateway</html>"))
 
