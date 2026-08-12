@@ -5,8 +5,8 @@ instead of in code. Revisit at the mentor check-in as "known next steps."
 
 ## Deferred by design (out of scope for Week 1)
 
-- **Real-time carbon data** (Electricity Maps API) — swap the CSV lookup in `data_loader` for a
-  cached API call; `carbon_calculator` already takes intensity as a plain parameter, so the seam exists.
+- ~~**Real-time carbon data** (Electricity Maps API)~~ — **done in Week 2**, see
+  [`design-notes/electricity-maps.md`](design-notes/electricity-maps.md). Follow-ons parked below.
 - **Live cluster metrics** (Prometheus / metrics API ingestion) — the Azure trace is a stand-in;
   Week-2+ would replace it with real pod metrics from our own cluster.
 - **Container-level traces** (Google Borg 2019 / Alibaba 2018) — answer to "but these are VMs, not
@@ -19,6 +19,35 @@ instead of in code. Revisit at the mentor check-in as "known next steps."
   Autopilot is the Week-1 choice.
 - **Kepler (CNCF)** — measured per-pod energy via eBPF/RAPL; the "measured vs. modeled" contrast is a
   future integration angle.
+
+## Deferred from Week-2 Electricity Maps integration
+
+Scoped out of the PR deliberately; each is a clean follow-on rather than a gap.
+
+- ~~**Settle v3 vs v4.**~~ **Done 2026-08-12** — it is v4 (`https://api.electricitymaps.com/v4`),
+  confirmed with a real token and now the default. The base URL stays config, so the next version
+  bump is still a one-env-var change.
+- **Live path in the deployed pod.** Verified locally only. Running it in-cluster needs a GitHub
+  Actions secret, a K8s Secret and an env block in `k8s/deployment.yaml` — a change to a manifest
+  that is currently proven-green, so it wants its own PR and not one landed on check-in day. Until
+  then the deployed app serves CSV averages, which is the honest default anyway.
+- **`/zones`-driven zone mapping.** We pass our ISO-3166-1 alpha-2 code straight through as the zone
+  key. Right for most countries, wrong for sub-national grids (`US-CAL-CISO`, `CA-ON`) and for
+  countries EM doesn't cover — those just fall back. A real mapping table sourced from `/zones` would
+  fix it. Related: the API takes `dataCenterProvider` / `dataCenterRegion` params (e.g. `gcp` +
+  `europe-west3`), which is the *natural* lookup for us given we're a GKE workload — arguably better
+  than country-level for the demo story.
+- **Shared cache across pods.** Cache is per-pod in-process, so N replicas make N× the upstream calls
+  (bounded, and fine inside the free tier's 50/h at HPA max 5). Redis/memcached would make it one —
+  but it puts state back into a deliberately stateless app, so it needs a real reason first.
+- **Forecast endpoints / carbon-aware scheduling.** EM serves forecasts; "defer this batch job to
+  03:00 when the grid is clean" is the obvious next feature and the most demo-able one.
+- **Observability of the fallback.** No metric distinguishes "served live" from "quietly fell back for
+  six hours". A Prometheus counter on cache-hit / fallback / stale rates is the honest fix; today it's
+  a WARNING log line per negative-cache window.
+- **Historical time-series + `power-breakdown`**, and the other query knobs
+  (`emissionFactorType=direct`, `temporalGranularity`, `disableEstimations`).
+- **Persisting live readings** for trend analysis — needs storage, which the app deliberately lacks.
 
 ## Housekeeping / tech-debt noticed
 

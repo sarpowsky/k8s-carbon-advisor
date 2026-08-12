@@ -35,6 +35,24 @@ class Settings(BaseSettings):
     watts_per_core_min: float = constants.WATTS_PER_CORE_MIN
     watts_per_core_max: float = constants.WATTS_PER_CORE_MAX
 
+    # --- Electricity Maps (real-time grid intensity) -----------------------------
+    # Absent token = the live path is disabled and /analyze serves the yearly-average
+    # CSV, exactly as before. That's the default, so CI needs no secret.
+    # Supply via a K8s Secret -> env var; never commit it (.env is gitignored).
+    electricity_maps_token: str | None = None
+    # Versioned base URL. v4 confirmed live against a real token on 2026-08-12 (EM's public
+    # docs still contradict themselves on v3 vs v4; the portal and the API agree it's v4).
+    # Stays configurable so the next version bump is an env var, not a release.
+    electricity_maps_base_url: str = "https://api.electricitymaps.com/v4"
+    # Upstream refreshes hourly and the free tier allows 50 req/h; half that interval keeps
+    # one pod at ~2 req/h/zone, so even the HPA's 5-replica ceiling stays well inside quota.
+    carbon_intensity_ttl_s: float = 1800.0
+    # Hard cap per attempt. No in-request retry — the CSV fallback *is* the retry path.
+    electricity_maps_timeout_s: float = 3.0
+    # Optional comma-separated zone allowlist. Empty = try any region. Set it to the one
+    # zone the free tier entitles to avoid spending a round trip on a guaranteed 403.
+    electricity_maps_zones: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:
