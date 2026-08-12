@@ -29,6 +29,20 @@ LIVE_PAYLOAD = {
     "isEstimated": False,
 }
 
+# Recorded verbatim from api.electricitymaps.com/v4 on 2026-08-12. Kept byte-for-byte so the
+# suite is pinned to a payload the API really sent, not to one we imagined it would.
+REAL_V4_PAYLOAD = {
+    "zone": "TR",
+    "carbonIntensity": 353,
+    "datetime": "2026-08-12T10:00:00.000Z",
+    "updatedAt": "2026-08-12T10:04:49.265Z",
+    "createdAt": "2026-08-11T22:37:17.158Z",
+    "emissionFactorType": "lifecycle",
+    "isEstimated": True,
+    "estimationMethod": "TIME_SLICER_AVERAGE",
+    "temporalGranularity": "hourly",
+}
+
 
 class _Clock:
     """Fake monotonic clock — TTL expiry is asserted by moving time, not by waiting."""
@@ -71,7 +85,7 @@ def _build(
     upstream = _Upstream(handler)
     clock = _Clock()
     client = httpx.AsyncClient(
-        base_url="https://api.example.test/v3",
+        base_url="https://api.example.test/v4",
         headers={"auth-token": "test-token"},
         transport=httpx.MockTransport(upstream),
     )
@@ -95,9 +109,33 @@ def test_live_reading_replaces_the_average() -> None:
     # The request is shaped the way the API expects: versioned path, zone param, token header.
     assert upstream.calls == 1
     req = upstream.requests[0]
-    assert req.url.path == "/v3/carbon-intensity/latest"
+    assert req.url.path == "/v4/carbon-intensity/latest"
     assert req.url.params["zone"] == "DE"
     assert req.headers["auth-token"] == "test-token"
+
+
+def test_a_real_recorded_v4_response_parses() -> None:
+    # Guards the parsing against the actual API rather than our idea of it — including the
+    # fields we don't consume (createdAt, emissionFactorType, temporalGranularity), which must
+    # be ignored rather than tripping anything up.
+    provider, _, _ = _build(lambda request: httpx.Response(200, json=REAL_V4_PAYLOAD))
+
+    result = asyncio.run(provider.get("TR", AVERAGE))
+
+    assert result.source == "live"
+    assert result.gco2_per_kwh == pytest.approx(353.0)  # int in JSON, float to us
+    assert result.updated_at == "2026-08-12T10:04:49.265Z"
+    # TR is modelled by EM, not measured. Surfacing that is the point of the flag.
+    assert result.is_estimated is True
+
+
+def test_the_default_base_url_is_the_confirmed_v4_endpoint() -> None:
+    # A regression guard on a value that was genuinely ambiguous until a token settled it.
+    # Read off the field default, not a Settings() instance, so a developer's .env can't
+    # turn this red.
+    default = Settings.model_fields["electricity_maps_base_url"].default
+
+    assert default == "https://api.electricitymaps.com/v4"
 
 
 def test_lowercase_region_code_is_normalized_to_a_zone() -> None:

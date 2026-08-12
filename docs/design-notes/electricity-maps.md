@@ -19,18 +19,28 @@ live path is strictly additive. CI must stay green without ever holding the secr
 | | |
 |---|---|
 | Request | `GET {base}/carbon-intensity/latest?zone={ZONE}` |
-| Base (default) | `https://api.electricitymap.org/v3` |
+| Base (default) | `https://api.electricitymaps.com/v4` |
 | Auth | header `auth-token: <token>` |
 | Field we consume | `carbonIntensity` — gCO₂eq/kWh, **same unit as our CSV**, so no conversion |
 | Also returned | `zone`, `datetime`, `updatedAt`, `isEstimated`, `estimationMethod` |
 | Free tier | **1 zone**, **50 requests/hour** |
 
-> **Open item — v3 vs v4.** The docs are self-inconsistent right now: the developer hub documents
-> `/v4/carbon-intensity/latest` on host `api.electricitymaps.com`, while the getting-started page, the
-> published examples and every third-party integration still use `/v3/…` on `api.electricitymap.org`
-> (note: singular *map* in the v3 host). I have **not** been able to confirm which is live without a
-> token. This is why the base URL is a single config value (§5) — confirming it is a one-env-var
-> change, and I'll pin the default the moment a key is issued.
+> **Resolved 2026-08-12 — it is v4.** Written as an open item: the docs are self-inconsistent, with the
+> developer hub documenting `/v4/…` on `api.electricitymaps.com` while getting-started, the published
+> examples and every third-party integration use `/v3/…` on `api.electricitymap.org` (note: singular
+> *map* in the v3 host). Unconfirmable without a key, so the base URL was made a config value (§5).
+> With a token issued, `GET https://api.electricitymaps.com/v4/carbon-intensity/latest?zone=TR`
+> returned 200 and the default is now pinned there. Verified payload:
+>
+> ```json
+> {"zone":"TR","carbonIntensity":353,"datetime":"2026-08-12T10:00:00.000Z",
+>  "updatedAt":"2026-08-12T10:04:49.265Z","emissionFactorType":"lifecycle",
+>  "isEstimated":true,"estimationMethod":"TIME_SLICER_AVERAGE","temporalGranularity":"hourly"}
+> ```
+>
+> All three fields we consume — `carbonIntensity`, `updatedAt`, `isEstimated` — are present and
+> correctly typed, so the parsing in `_fetch` needed no change. Note `isEstimated: true` for TR: EM
+> models this zone rather than measuring it, which is exactly why the flag is echoed to the client.
 
 The **1-zone free tier** is the constraint that shapes everything below: we can serve ~213 regions
 from the CSV but at most one of them live. A 403 for an un-entitled zone is therefore a *routine,
@@ -86,7 +96,7 @@ All `ADVISOR_`-prefixed on `Settings`, per the existing pattern:
 | Setting | Default | Notes |
 |---|---|---|
 | `ADVISOR_ELECTRICITY_MAPS_TOKEN` | `None` | **Secret.** Absent ⇒ live path fully disabled. K8s Secret → env; `.env` is already gitignored. Never logged, never echoed in a response. |
-| `ADVISOR_ELECTRICITY_MAPS_BASE_URL` | `https://api.electricitymap.org/v3` | The §2 v3/v4 escape hatch. |
+| `ADVISOR_ELECTRICITY_MAPS_BASE_URL` | `https://api.electricitymaps.com/v4` | Version escape hatch (§2). |
 | `ADVISOR_CARBON_INTENSITY_TTL_S` | `1800` | |
 | `ADVISOR_ELECTRICITY_MAPS_TIMEOUT_S` | `3.0` | Hard cap; no in-request retries — the CSV fallback *is* the retry path. |
 | `ADVISOR_ELECTRICITY_MAPS_ZONES` | `""` | Optional comma-separated allowlist. Empty ⇒ try any zone. Set it to your one entitled free-tier zone to stop burning quota on guaranteed 403s. |

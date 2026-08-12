@@ -40,10 +40,10 @@ class Settings(BaseSettings):
     # CSV, exactly as before. That's the default, so CI needs no secret.
     # Supply via a K8s Secret -> env var; never commit it (.env is gitignored).
     electricity_maps_token: str | None = None
-    # Versioned base URL. Kept configurable because EM's own docs currently disagree on
-    # whether v3 (api.electricitymap.org) or v4 (api.electricitymaps.com) is current —
-    # this makes settling it a one-env-var change. See docs/design-notes/electricity-maps.md.
-    electricity_maps_base_url: str = "https://api.electricitymap.org/v3"
+    # Versioned base URL. v4 confirmed live against a real token on 2026-08-12 (EM's public
+    # docs still contradict themselves on v3 vs v4; the portal and the API agree it's v4).
+    # Stays configurable so the next version bump is an env var, not a release.
+    electricity_maps_base_url: str = "https://api.electricitymaps.com/v4"
     # Upstream refreshes hourly and the free tier allows 50 req/h; half that interval keeps
     # one pod at ~2 req/h/zone, so even the HPA's 5-replica ceiling stays well inside quota.
     carbon_intensity_ttl_s: float = 1800.0

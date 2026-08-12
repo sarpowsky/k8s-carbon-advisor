@@ -24,11 +24,13 @@ instead of in code. Revisit at the mentor check-in as "known next steps."
 
 Scoped out of the PR deliberately; each is a clean follow-on rather than a gap.
 
-- **Settle v3 vs v4.** EM's own docs disagree — the developer hub documents
-  `/v4/carbon-intensity/latest` on `api.electricitymaps.com`, while getting-started, the published
-  examples and third-party integrations use `/v3/…` on `api.electricitymap.org` (singular *map*).
-  Unresolvable without a token, so the base URL is config (`ADVISOR_ELECTRICITY_MAPS_BASE_URL`) and
-  settling it is a one-env-var change. **Confirm at the portal when the key is issued.**
+- ~~**Settle v3 vs v4.**~~ **Done 2026-08-12** — it is v4 (`https://api.electricitymaps.com/v4`),
+  confirmed with a real token and now the default. The base URL stays config, so the next version
+  bump is still a one-env-var change.
+- **Live path in the deployed pod.** Verified locally only. Running it in-cluster needs a GitHub
+  Actions secret, a K8s Secret and an env block in `k8s/deployment.yaml` — a change to a manifest
+  that is currently proven-green, so it wants its own PR and not one landed on check-in day. Until
+  then the deployed app serves CSV averages, which is the honest default anyway.
 - **`/zones`-driven zone mapping.** We pass our ISO-3166-1 alpha-2 code straight through as the zone
   key. Right for most countries, wrong for sub-national grids (`US-CAL-CISO`, `CA-ON`) and for
   countries EM doesn't cover — those just fall back. A real mapping table sourced from `/zones` would

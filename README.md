@@ -108,7 +108,7 @@ By default `/analyze` uses the bundled **yearly national average** from `carbon_
 | Variable | Default | Purpose |
 |---|---|---|
 | `ADVISOR_ELECTRICITY_MAPS_TOKEN` | *(unset)* | API token. Unset ⇒ live path disabled. Supply via a K8s Secret; never commit it. |
-| `ADVISOR_ELECTRICITY_MAPS_BASE_URL` | `https://api.electricitymap.org/v3` | Versioned base URL (EM's docs currently disagree on v3 vs v4 — see the design note). |
+| `ADVISOR_ELECTRICITY_MAPS_BASE_URL` | `https://api.electricitymaps.com/v4` | Versioned base URL. Configurable so a future version bump is an env var, not a release. |
 | `ADVISOR_CARBON_INTENSITY_TTL_S` | `1800` | Cache TTL. Upstream refreshes hourly; the free tier allows 50 req/h. |
 | `ADVISOR_ELECTRICITY_MAPS_TIMEOUT_S` | `3.0` | Per-attempt cap. No retry — the CSV fallback *is* the retry path. |
 | `ADVISOR_ELECTRICITY_MAPS_ZONES` | *(empty)* | Optional zone allowlist. The free tier entitles **one** zone; set it to avoid spending a round trip earning a 403 for the rest. |
