@@ -90,6 +90,34 @@ The one gotcha: `inline` uses `samples` (a list of `{"cpu_pct": …}`), `dataset
 
 The recommendation sizes to **p95 + ~30% headroom** (not the average — sizing to the mean throttles peaks), and the response **echoes every assumption** so the estimate is auditable. The carbon math (`wasted cores → watts → kWh/month → kgCO₂`) lives as pure functions in [`app/services/carbon_calculator.py`](app/services/carbon_calculator.py); coefficients and their sources are in [`app/core/constants.py`](app/core/constants.py) and are env-overridable (e.g. `ADVISOR_PUE`).
 
+### `GET /forecast/{region}`
+
+Carbon-aware scheduling: given the next ~24 h of forecast grid intensity, the cleanest contiguous window to run a job of `duration_hours` — and how that compares to starting now.
+
+```bash
+curl -s 'http://localhost:8000/forecast/TR?duration_hours=6&energy_kwh=40'
+```
+
+| Query param | Default | Purpose |
+|---|---|---|
+| `duration_hours` | `1` | How long the job runs. `1 … ADVISOR_FORECAST_MAX_DURATION_H`; outside that ⇒ 422. |
+| `energy_kwh` | *(unset)* | Optional job energy. Supplied, each window is also priced in kgCO₂ and the saving comes back as `kgco2_saved`. |
+
+```json
+{
+  "region": "TR", "zone": "TR", "duration_hours": 6, "horizon_hours": 25,
+  "source": "live", "updated_at": "2026-08-14T12:20:48.288Z",
+  "start_now": { "start": "2026-08-14T12:00:00Z", "end": "2026-08-14T18:00:00Z", "mean_gco2_per_kwh": 328.67, "kgco2": 13.1467 },
+  "best":      { "start": "2026-08-14T13:00:00Z", "end": "2026-08-14T19:00:00Z", "mean_gco2_per_kwh": 327.5,  "kgco2": 13.1 },
+  "defer_hours": 1, "saving_pct": 0.35, "kgco2_saved": 0.0467,
+  "note": "Grid intensities are Electricity Maps forecasts: modelled, not measured. All timestamps are UTC. …"
+}
+```
+
+That is a real response, and the number is deliberately unflattering: **the Turkish grid is nearly flat** (a 1.18× spread over 24 h), so shifting a job buys ~0.4–2%, not the double-digit savings the topic usually promises. On the recorded forecast, 03:00 — the hour "defer it to the small hours" folk wisdom names — is the *dirtiest* of the 25. The same code on a hydro/wind-heavy grid would find far more; reporting what's actually there is the point. Rationale and the measurements: [`docs/design-notes/carbon-aware-scheduling.md`](docs/design-notes/carbon-aware-scheduling.md).
+
+**This endpoint can be unavailable, and `/analyze` cannot.** `/analyze` has the yearly-average CSV as a floor; a forecast has no offline equivalent, so rather than invent a flat curve it returns **503 with a machine-readable `reason`** (`live_forecast_disabled`, `upstream_unavailable`, `horizon_too_short`). Practical consequence: **with no token — the default, and what CI runs — `/forecast` always 503s** while `/analyze` keeps returning 200 exactly as before.
+
 ## Development
 
 ```bash
@@ -103,7 +131,7 @@ Configuration is env-driven via `pydantic-settings` — every setting is overrid
 
 ### Real-time grid intensity (optional)
 
-By default `/analyze` uses the bundled **yearly national average** from `carbon_intensity.csv`. Supply an [Electricity Maps](https://portal.electricitymaps.com/) API token and it upgrades to a **live reading**, cached per zone. The live path is strictly additive: with no token — the default, and what CI runs — the app behaves exactly as before and makes no outbound requests.
+By default `/analyze` uses the bundled **yearly national average** from `carbon_intensity.csv`. Supply an [Electricity Maps](https://portal.electricitymaps.com/) API token and it upgrades to a **live reading**, cached per zone; the same token is what enables `GET /forecast/{region}`. The live path is strictly additive: with no token — the default, and what CI runs — `/analyze` behaves exactly as before and makes no outbound requests.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -112,6 +140,8 @@ By default `/analyze` uses the bundled **yearly national average** from `carbon_
 | `ADVISOR_CARBON_INTENSITY_TTL_S` | `1800` | Cache TTL. Upstream refreshes hourly; the free tier allows 50 req/h. |
 | `ADVISOR_ELECTRICITY_MAPS_TIMEOUT_S` | `3.0` | Per-attempt cap. No retry — the CSV fallback *is* the retry path. |
 | `ADVISOR_ELECTRICITY_MAPS_ZONES` | *(empty)* | Optional zone allowlist. The free tier entitles **one** zone; set it to avoid spending a round trip earning a 403 for the rest. |
+| `ADVISOR_FORECAST_TTL_S` | `1800` | Cache TTL for `/forecast`. Separate from the reading TTL so the two can be tuned apart. |
+| `ADVISOR_FORECAST_MAX_DURATION_H` | `24` | Upper bound on `?duration_hours=`. Upstream serves ~24 h, and a window longer than the horizon can't be answered. |
 
 Every response says where its number came from — `carbon.source` is `live`, `live_stale` (last good reading, refresh failing), or `yearly_average` — and the `note` tracks it. **The upstream can never fail an `/analyze` request:** a missing token, bad key, un-entitled zone, quota exhaustion, timeout or malformed payload all fall back to the yearly average and return 200. Design rationale: [`docs/design-notes/electricity-maps.md`](docs/design-notes/electricity-maps.md).
 

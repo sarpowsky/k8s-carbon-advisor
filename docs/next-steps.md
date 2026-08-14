@@ -40,14 +40,40 @@ Scoped out of the PR deliberately; each is a clean follow-on rather than a gap.
 - **Shared cache across pods.** Cache is per-pod in-process, so N replicas make N× the upstream calls
   (bounded, and fine inside the free tier's 50/h at HPA max 5). Redis/memcached would make it one —
   but it puts state back into a deliberately stateless app, so it needs a real reason first.
-- **Forecast endpoints / carbon-aware scheduling.** EM serves forecasts; "defer this batch job to
-  03:00 when the grid is clean" is the obvious next feature and the most demo-able one.
+- ~~**Forecast endpoints / carbon-aware scheduling.**~~ **Done 2026-08-14** — `GET /forecast/{region}`,
+  see [`design-notes/carbon-aware-scheduling.md`](design-notes/carbon-aware-scheduling.md). Worth
+  recording that the premise parked here was **wrong**: on the real Turkish grid the 24 h spread is
+  only 1.18×, and 03:00 is the *dirtiest* hour of the 25, not the cleanest. Shifting a job buys
+  ~0.4–2%. The feature reports that honestly instead of quoting the folk wisdom. Follow-ons below.
 - **Observability of the fallback.** No metric distinguishes "served live" from "quietly fell back for
   six hours". A Prometheus counter on cache-hit / fallback / stale rates is the honest fix; today it's
   a WARNING log line per negative-cache window.
 - **Historical time-series + `power-breakdown`**, and the other query knobs
   (`emissionFactorType=direct`, `temporalGranularity`, `disableEstimations`).
 - **Persisting live readings** for trend analysis — needs storage, which the app deliberately lacks.
+
+## Deferred from the carbon-aware scheduling PR
+
+Scoped out deliberately; each is a clean follow-on rather than a gap.
+
+- **`power-breakdown/forecast` is not entitled** on the free tier (**401**, checked with a real token
+  on 2026-08-12). `carbon-intensity/history` *is* (**200**) and is tempting for trend analysis, but
+  it needs storage to be worth anything — see the persistence entry above.
+- **Acting on the recommendation.** `/forecast` advises; it does not create CronJobs, patch schedules
+  or move workloads. Mutating the cluster from inside the app would need RBAC, a write path and a
+  much harder safety argument than a read-only advisor does. The natural demo bridge is a client that
+  reads `/forecast` and *suggests* a `kubectl` command, not one that runs it.
+- **Multi-zone comparison** ("run it in `SE` instead of `TR`") — the obvious follow-on to shifting in
+  *time* is shifting in *space*, and on a gas-dominated grid it is where the real savings are. Blocked
+  by the free tier entitling exactly one zone, not by the code: `get_forecast()` is already per-zone.
+- **The forecast's own "now" disagrees with the latest reading.** Observed live on 2026-08-14: the
+  forecast's current hour said 331 gCO₂/kWh while `carbon-intensity/latest` said 280 (~18% apart).
+  Both are modelled for TR, and they're different models. Nothing to fix — but if the two ever appear
+  side by side in one response, the discrepancy needs explaining rather than averaging away.
+- **Localising timestamps.** Everything is UTC and labelled as such; an Istanbul reader has to add 3.
+  A `?tz=` parameter would be a nicety, but a wrong timezone is worse than an explicit UTC one.
+- **`isEstimated` for forecasts.** Forecast entries don't carry the flag that `latest` does, so the
+  route says "modelled, not measured" in prose. If EM ever adds it per-point, surface it per-point.
 
 ## Housekeeping / tech-debt noticed
 

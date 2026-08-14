@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 
 from app.core.config import Settings
 from app.services import carbon_intensity as ci
+from tests.payloads import REAL_V4_FORECAST_PAYLOAD
 
 # Stands in for the CSV yearly average the route passes in.
 AVERAGE = 400.0
@@ -76,10 +78,18 @@ def _ok(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json=LIVE_PAYLOAD)
 
 
+def _path_aware(request: httpx.Request) -> httpx.Response:
+    """Answers both endpoints, so a test can prove the two caches are genuinely separate."""
+    if request.url.path.endswith("/forecast"):
+        return httpx.Response(200, json=REAL_V4_FORECAST_PAYLOAD)
+    return httpx.Response(200, json=LIVE_PAYLOAD)
+
+
 def _build(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
     ttl_s: float = 1800.0,
+    forecast_ttl_s: float | None = None,
     zones: frozenset[str] = frozenset(),
 ) -> tuple[ci.IntensityProvider, _Upstream, _Clock]:
     upstream = _Upstream(handler)
@@ -89,7 +99,13 @@ def _build(
         headers={"auth-token": "test-token"},
         transport=httpx.MockTransport(upstream),
     )
-    provider = ci.IntensityProvider(client=client, ttl_s=ttl_s, zones=zones, now=clock)
+    provider = ci.IntensityProvider(
+        client=client,
+        ttl_s=ttl_s,
+        forecast_ttl_s=forecast_ttl_s,
+        zones=zones,
+        now=clock,
+    )
     return provider, upstream, clock
 
 
@@ -370,6 +386,7 @@ def test_from_settings_wires_token_url_and_zone_allowlist() -> None:
             electricity_maps_base_url="https://api.example.test/v9",
             electricity_maps_zones=" de , fr ,",  # sloppy input is normalized
             carbon_intensity_ttl_s=60.0,
+            forecast_ttl_s=120.0,
         )
     )
 
@@ -378,4 +395,213 @@ def test_from_settings_wires_token_url_and_zone_allowlist() -> None:
     assert provider._client is not None
     assert provider._client.headers["auth-token"] == "secret"
     assert str(provider._client.base_url).startswith("https://api.example.test/v9")
+    # The two TTLs are wired separately — a shared cache implementation, not a shared clock.
+    assert provider._ttl_s == pytest.approx(60.0)
+    assert provider._forecast_ttl_s == pytest.approx(120.0)
+    asyncio.run(provider.aclose())
+
+
+# --- the forecast path (feature/carbon-aware-scheduling) ---------------------------
+#
+# Same machinery as above, so these cases concentrate on what *differs*: there is no CSV
+# floor, so the failure result is None rather than a fallback value.
+
+
+def _forecast_ok(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json=REAL_V4_FORECAST_PAYLOAD)
+
+
+def test_a_real_recorded_forecast_response_parses() -> None:
+    provider, upstream, _ = _build(_forecast_ok)
+
+    result = asyncio.run(provider.get_forecast("TR"))
+
+    assert result is not None
+    assert result.source == "live"
+    assert result.zone == "TR"
+    assert result.updated_at == "2026-08-14T12:12:38.406Z"
+    assert len(result.points) == 25
+    # Wire form ("...T12:00:00.000Z", int) becomes aware-UTC datetimes and floats.
+    assert result.points[0].start == datetime(2026, 8, 14, 12, 0, tzinfo=UTC)
+    assert result.points[0].gco2_per_kwh == pytest.approx(331.0)
+    assert result.points[-1].start == datetime(2026, 8, 15, 12, 0, tzinfo=UTC)
+
+    req = upstream.requests[0]
+    assert req.url.path == "/v4/carbon-intensity/forecast"
+    assert req.url.params["zone"] == "TR"
+
+
+def test_unusable_entries_are_skipped_rather_than_discarding_the_forecast() -> None:
+    # One bad hour out of several shouldn't cost the good ones — but it must not silently
+    # become a data point either.
+    payload = {
+        "zone": "TR",
+        "forecast": [
+            {"carbonIntensity": 300, "datetime": "2026-08-14T12:00:00.000Z"},
+            {"carbonIntensity": None, "datetime": "2026-08-14T13:00:00.000Z"},  # no data
+            {"carbonIntensity": "310", "datetime": "2026-08-14T14:00:00.000Z"},  # string
+            {"carbonIntensity": True, "datetime": "2026-08-14T15:00:00.000Z"},  # bool as int
+            {"carbonIntensity": -5, "datetime": "2026-08-14T16:00:00.000Z"},  # not physical
+            {"carbonIntensity": 320},  # no timestamp
+            {"carbonIntensity": 330, "datetime": "not-a-date"},
+            {"carbonIntensity": 340, "datetime": "2026-08-14T19:00:00.000Z"},
+            "not-an-entry",
+        ],
+    }
+    provider, _, _ = _build(lambda request: httpx.Response(200, json=payload))
+
+    result = asyncio.run(provider.get_forecast("TR"))
+
+    assert result is not None
+    assert [p.gco2_per_kwh for p in result.points] == [300.0, 340.0]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},  # field absent
+        {"forecast": None},
+        {"forecast": []},
+        {"forecast": "nope"},  # not a list
+        {"forecast": [{"carbonIntensity": None}]},  # present but nothing usable
+    ],
+    ids=["missing", "null", "empty", "not-a-list", "all-unusable"],
+)
+def test_a_forecast_with_nothing_usable_is_unavailable(payload: dict) -> None:
+    provider, _, _ = _build(lambda request: httpx.Response(200, json=payload))
+
+    assert asyncio.run(provider.get_forecast("TR")) is None
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 429, 500, 503])
+def test_forecast_http_errors_return_none_rather_than_raising(status: int) -> None:
+    provider, _, _ = _build(lambda request: httpx.Response(status, json={"error": "nope"}))
+
+    assert asyncio.run(provider.get_forecast("TR")) is None
+
+
+def test_forecast_timeout_returns_none_rather_than_raising() -> None:
+    def timeout(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("too slow", request=request)
+
+    provider, _, _ = _build(timeout)
+
+    assert asyncio.run(provider.get_forecast("TR")) is None
+
+
+def test_second_forecast_call_inside_ttl_never_reaches_the_api() -> None:
+    provider, upstream, clock = _build(_forecast_ok, forecast_ttl_s=1800.0)
+
+    async def scenario() -> None:
+        await provider.get_forecast("TR")
+        clock.advance(1799.0)
+        await provider.get_forecast("TR")
+
+    asyncio.run(scenario())
+
+    assert upstream.calls == 1
+
+
+def test_the_forecast_ttl_is_independent_of_the_latest_ttl() -> None:
+    provider, upstream, clock = _build(_path_aware, ttl_s=60.0, forecast_ttl_s=1800.0)
+
+    async def scenario() -> None:
+        await provider.get("TR", AVERAGE)
+        await provider.get_forecast("TR")
+        clock.advance(61.0)  # past the latest TTL, well inside the forecast's
+        await provider.get("TR", AVERAGE)  # refetches
+        await provider.get_forecast("TR")  # still cached
+
+    asyncio.run(scenario())
+
+    assert upstream.calls == 3
+
+
+def test_concurrent_cold_forecast_callers_make_a_single_request() -> None:
+    provider, upstream, _ = _build(_forecast_ok)
+
+    async def scenario() -> list[ci.Forecast | None]:
+        return list(await asyncio.gather(*(provider.get_forecast("TR") for _ in range(10))))
+
+    results = asyncio.run(scenario())
+
+    assert upstream.calls == 1
+    assert all(r is not None and len(r.points) == 25 for r in results)
+
+
+def test_a_stale_forecast_is_served_flagged_rather_than_dropped() -> None:
+    # Its early hours may have elapsed, but the rest still describes the future — so it's
+    # worth serving, and worth labelling.
+    state = {"fail": False}
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        if state["fail"]:
+            return httpx.Response(500)
+        return httpx.Response(200, json=REAL_V4_FORECAST_PAYLOAD)
+
+    provider, _, clock = _build(flaky, forecast_ttl_s=1800.0)
+
+    async def scenario() -> ci.Forecast | None:
+        await provider.get_forecast("TR")
+        state["fail"] = True
+        clock.advance(1801.0)
+        return await provider.get_forecast("TR")
+
+    result = asyncio.run(scenario())
+
+    assert result is not None
+    assert result.source == "live_stale"
+    assert len(result.points) == 25
+
+
+def test_forecast_failure_is_negative_cached_rather_than_retried_per_request() -> None:
+    provider, upstream, clock = _build(lambda request: httpx.Response(500))
+
+    async def scenario() -> None:
+        for _ in range(5):
+            assert await provider.get_forecast("TR") is None
+        clock.advance(ci.NEGATIVE_TTL_S + 1.0)
+        await provider.get_forecast("TR")
+
+    asyncio.run(scenario())
+
+    assert upstream.calls == 2
+
+
+def test_the_two_endpoints_have_separate_cache_slots() -> None:
+    # A warm `latest` must not satisfy a forecast request (or vice versa) — they're different
+    # values under the same zone key, and one generic slot type is what makes that easy to
+    # get wrong.
+    provider, upstream, _ = _build(_path_aware)
+
+    async def scenario() -> tuple[ci.Intensity, ci.Forecast | None]:
+        latest = await provider.get("TR", AVERAGE)
+        forecast = await provider.get_forecast("TR")
+        return latest, forecast
+
+    latest, forecast = asyncio.run(scenario())
+
+    assert latest.source == "live"
+    assert forecast is not None and forecast.source == "live"
+    assert upstream.calls == 2
+
+
+def test_forecast_zone_allowlist_short_circuits_before_any_request() -> None:
+    provider, upstream, _ = _build(_forecast_ok, zones=frozenset({"TR"}))
+
+    async def scenario() -> tuple[ci.Forecast | None, ci.Forecast | None]:
+        return await provider.get_forecast("FR"), await provider.get_forecast("tr")
+
+    blocked, allowed = asyncio.run(scenario())
+
+    assert blocked is None
+    assert allowed is not None  # lowercase input, normalized to the allowed zone
+    assert upstream.calls == 1
+
+
+def test_without_a_token_the_forecast_path_is_disabled_and_makes_no_request() -> None:
+    provider = ci.from_settings(Settings(electricity_maps_token=None))
+
+    assert provider.enabled is False
+    assert asyncio.run(provider.get_forecast("TR")) is None
     asyncio.run(provider.aclose())

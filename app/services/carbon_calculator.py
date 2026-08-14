@@ -32,6 +32,12 @@ def monthly_kwh(watts: float, hours_per_month: int = constants.HOURS_PER_MONTH) 
     return watts * hours_per_month / 1000.0
 
 
-def monthly_kgco2(kwh: float, grid_gco2_per_kwh: float) -> float:
-    """kWh × grid intensity (gCO2/kWh) → kgCO2 (÷1000 for g→kg)."""
+def kgco2(kwh: float, grid_gco2_per_kwh: float) -> float:
+    """kWh × grid intensity (gCO2/kWh) → kgCO2 (÷1000 for g→kg). Duration-agnostic, so
+    /forecast can price a one-off job with the same arithmetic /analyze prices a month."""
     return kwh * grid_gco2_per_kwh / 1000.0
+
+
+def monthly_kgco2(kwh: float, grid_gco2_per_kwh: float) -> float:
+    """Monthly-framed alias of kgco2(), kept as the name the /analyze chain reads by."""
+    return kgco2(kwh, grid_gco2_per_kwh)

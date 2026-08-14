@@ -4,7 +4,8 @@
 The app is stateless: read-only data is loaded once at startup (in the lifespan
 hook) and kept in memory, so pods scale horizontally with zero coordination.
 feature/data-pipeline wired the data load, /health and /regions; feature/carbon-calc
-adds /analyze.
+added /analyze; feature/carbon-aware-scheduling adds /forecast, which shares the same
+Electricity Maps provider built below.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.routes import analyze, health, regions
+from app.api.routes import analyze, forecast, health, regions
 from app.core.config import get_settings
 from app.services import carbon_intensity
 from app.services.data_loader import load_data
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(regions.router)
     app.include_router(analyze.router)
+    app.include_router(forecast.router)
     return app
 
 

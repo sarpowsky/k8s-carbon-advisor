@@ -113,3 +113,32 @@ class AnalyzeResponse(BaseModel):
     provisioning: ProvisioningOut
     energy: EnergyOut
     carbon: CarbonOut
+
+
+# --- GET /forecast/{region} — response --------------------------------------------
+
+
+class ForecastWindow(BaseModel):
+    """A candidate run window. Timestamps are ISO-8601 UTC; `end` is exclusive."""
+
+    start: str
+    end: str
+    mean_gco2_per_kwh: float
+    kgco2: float | None = None  # this window's emissions; only when ?energy_kwh= was given
+
+
+class ForecastResponse(BaseModel):
+    region: str
+    zone: str  # the Electricity Maps zone the region resolved to
+    duration_hours: int
+    horizon_hours: int  # forecast hours still ahead of us — the search space we actually had
+    # No "yearly_average" here: there is no offline forecast, so an unavailable one is a 503
+    # rather than a quietly-degraded 200.
+    source: Literal["live", "live_stale"]
+    updated_at: str | None = None  # upstream `updatedAt`
+    start_now: ForecastWindow
+    best: ForecastWindow
+    defer_hours: int  # 0 when starting now is already the best answer
+    saving_pct: float  # 0.0 in that case, and it is meant to be read that way
+    kgco2_saved: float | None = None  # only when ?energy_kwh= was given
+    note: str

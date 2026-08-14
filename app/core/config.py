@@ -53,6 +53,16 @@ class Settings(BaseSettings):
     # zone the free tier entitles to avoid spending a round trip on a guaranteed 403.
     electricity_maps_zones: str = ""
 
+    # --- Carbon-aware scheduling (/forecast) -------------------------------------
+    # Separate from carbon_intensity_ttl_s so the two can be tuned apart: they cache
+    # different things (a forecast is republished hourly but describes a whole day).
+    # Same arithmetic though — ~2 req/h/zone keeps 5 replicas inside the 50 req/h tier.
+    forecast_ttl_s: float = 1800.0
+    # Upper bound on ?duration_hours=. Upstream serves 25 hourly points (~24 h), and a
+    # window longer than the horizon can't be answered — config, not a constant, so a
+    # change in that horizon is an env var rather than a release.
+    forecast_max_duration_h: int = 24
+
 
 @lru_cache
 def get_settings() -> Settings:
