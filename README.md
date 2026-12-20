@@ -223,6 +223,15 @@ Manifests live in [`k8s/`](k8s/):
 | [`service.yaml`](k8s/service.yaml) | `ClusterIP` on purpose — a `LoadBalancer` bills a public IP even while idle; demos reach it via port-forward. |
 | [`hpa.yaml`](k8s/hpa.yaml) | min 2 / max 5, target 60 % CPU **of the request** (250m, not the 500m limit). |
 
+The Deployment reads an optional `electricity-maps` Secret (`secretKeyRef`, `optional: true`)
+and pins `ADVISOR_ELECTRICITY_MAPS_ZONES=TR`. Create it out-of-band per
+[`docs/gcp-setup.md`](docs/gcp-setup.md) §6a; CD never applies manifests, so the deploy pipeline
+stays credential-free WIF. With the Secret present, `/analyze` returns `source: "live"` for `TR`
+and `/forecast` returns 200; without it — or after a cluster recreate, since the Secret does not
+survive deletion — pods still start healthy and degrade to CSV yearly averages / `/forecast` 503
+(`optional: true` means a missing Secret never blocks startup; verify behavior via the `source`
+field, not just pod status).
+
 Reach the running service without a public IP:
 
 ```bash
@@ -233,9 +242,9 @@ curl -s http://localhost:8080/health
 **One-time cloud setup** (project, Artifact Registry, Autopilot cluster, WIF) is fully scripted
 in [`docs/gcp-setup.md`](docs/gcp-setup.md). To **recreate from scratch** — the cluster is torn
 down as the Day-5 cost-hygiene default, and standing it back up in minutes is itself a flex —
-re-run that doc's step 4 (create the cluster) and its §6 bootstrap apply (which renders the
-manifest's placeholder image to the real registry path for the first deploy); after that, every
-push to `main` keeps the Deployment current via CD.
+re-run that doc's step 4 (create the cluster), §6a (recreate the Electricity Maps Secret) and its
+§6b bootstrap apply (which renders the manifest's placeholder image to the real registry path for
+the first deploy); after that, every push to `main` keeps the Deployment current via CD.
 
 Kubernetes behavior under failure and load (self-heal, OOMKill, HPA scaling) is documented with
 real `kubectl` output in [`docs/observations.md`](docs/observations.md).
