@@ -226,11 +226,13 @@ Manifests live in [`k8s/`](k8s/):
 The Deployment reads an optional `electricity-maps` Secret (`secretKeyRef`, `optional: true`)
 and pins `ADVISOR_ELECTRICITY_MAPS_ZONES=TR`. Create it out-of-band per
 [`docs/gcp-setup.md`](docs/gcp-setup.md) §6a; CD never applies manifests, so the deploy pipeline
-stays credential-free WIF. With the Secret present, `/analyze` returns `source: "live"` for `TR`
-and `/forecast` returns 200; without it — or after a cluster recreate, since the Secret does not
-survive deletion — pods still start healthy and degrade to CSV yearly averages / `/forecast` 503
-(`optional: true` means a missing Secret never blocks startup; verify behavior via the `source`
-field, not just pod status).
+stays credential-free WIF. With a **valid** Secret present, `/analyze` returns `source: "live"`
+for `TR` and `/forecast` returns 200; without it — or after a cluster recreate, since the Secret
+does not survive deletion — pods still start healthy and degrade to CSV yearly averages /
+`/forecast` 503 `live_forecast_disabled` (`optional: true` means a missing Secret never blocks
+startup; verify behavior via the `source` field, not just pod status). An expired/revoked token
+degrades the same way, with `/forecast` reporting `upstream_unavailable`; rotate it in the portal
+and re-run §6a (see the verification log in [`docs/observations.md`](docs/observations.md)).
 
 Reach the running service without a public IP:
 

@@ -3,7 +3,10 @@
 **Status:** signed off and **implemented** on `feature/live-path-in-pod` · **Week 3, item (a)** ·
 gets the Electricity Maps token into the running pod, so `/analyze` serves live readings and
 `/forecast` stops returning 503 in-cluster. Manifest + docs changes; the only application change
-is the approved `NEGATIVE_TTL_S` bump from §5.
+is the approved `NEGATIVE_TTL_S` bump from §5. Cluster-recreate verification (§7) logged in
+[`docs/observations.md`](../observations.md) on 2026-12-20: Secret wiring and `optional: true`
+negative check passed; the stored token returned upstream 401 and needs rotation to activate the
+live response.
 
 ## 1. Goal, and the one thing that must not regress
 
