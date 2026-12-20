@@ -40,6 +40,19 @@ spec:
           ports:
             - name: http
               containerPort: 8000
+          env:
+            # The live Electricity Maps path. Created out-of-band (docs/gcp-setup.md §6a),
+            # NOT by CD — the pipeline stays credential-free WIF, see cd.yml's header.
+            - name: ADVISOR_ELECTRICITY_MAPS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: electricity-maps
+                  key: token
+                  optional: true # missing Secret ⇒ CSV averages, not a CreateContainerConfigError
+            # Free tier entitles exactly ONE zone; the allowlist short-circuits every other
+            # region before spending a round trip on a guaranteed 403.
+            - name: ADVISOR_ELECTRICITY_MAPS_ZONES
+              value: "TR"
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

@@ -27,10 +27,12 @@ Scoped out of the PR deliberately; each is a clean follow-on rather than a gap.
 - ~~**Settle v3 vs v4.**~~ **Done 2026-08-12** — it is v4 (`https://api.electricitymaps.com/v4`),
   confirmed with a real token and now the default. The base URL stays config, so the next version
   bump is still a one-env-var change.
-- **Live path in the deployed pod.** Verified locally only. Running it in-cluster needs a GitHub
-  Actions secret, a K8s Secret and an env block in `k8s/deployment.yaml` — a change to a manifest
-  that is currently proven-green, so it wants its own PR and not one landed on check-in day. Until
-  then the deployed app serves CSV averages, which is the honest default anyway.
+- ~~**Live path in the deployed pod.**~~ **Done** — the Deployment reads an out-of-band
+  `electricity-maps` Secret via `secretKeyRef.optional: true` plus a `TR` zone allowlist; the
+  runbook lives in [`gcp-setup.md`](gcp-setup.md) §6a and the design note in
+  [`design-notes/live-path-in-pod.md`](design-notes/live-path-in-pod.md). CD stays credential-free
+  WIF. Remember the Secret does not survive cluster deletion — recreate it or `/forecast` returns
+  to 503.
 - **`/zones`-driven zone mapping.** We pass our ISO-3166-1 alpha-2 code straight through as the zone
   key. Right for most countries, wrong for sub-national grids (`US-CAL-CISO`, `CA-ON`) and for
   countries EM doesn't cover — those just fall back. A real mapping table sourced from `/zones` would
@@ -47,7 +49,7 @@ Scoped out of the PR deliberately; each is a clean follow-on rather than a gap.
   ~0.4–2%. The feature reports that honestly instead of quoting the folk wisdom. Follow-ons below.
 - **Observability of the fallback.** No metric distinguishes "served live" from "quietly fell back for
   six hours". A Prometheus counter on cache-hit / fallback / stale rates is the honest fix; today it's
-  a WARNING log line per negative-cache window.
+  a WARNING log line per negative-cache window. Now unblocked by the live path landing in-cluster.
 - **Historical time-series + `power-breakdown`**, and the other query knobs
   (`emissionFactorType=direct`, `temporalGranularity`, `disableEstimations`).
 - **Persisting live readings** for trend analysis — needs storage, which the app deliberately lacks.
@@ -74,6 +76,19 @@ Scoped out deliberately; each is a clean follow-on rather than a gap.
   A `?tz=` parameter would be a nicety, but a wrong timezone is worse than an explicit UTC one.
 - **`isEstimated` for forecasts.** Forecast entries don't carry the flag that `latest` does, so the
   route says "modelled, not measured" in prose. If EM ever adds it per-point, surface it per-point.
+
+## Deferred from the live-path-in-pod PR
+
+Scoped out deliberately; the token is in GKE only and CD stays credential-free.
+
+- **Secret Manager / External Secrets Operator** — the "right" answer at scale; a one-time
+  `kubectl create secret` is proportionate to a one-zone free-tier token on a demo cluster.
+- **Rotation policy, sealed-secrets, GitOps-managed Secrets** — same reasoning. Today rotation is
+  re-running the idempotent §6a apply and restarting the Deployment (env from a Secret is fixed
+  at container start). Sealing the Secret into git would put the token back in the repo.
+- **Shared cross-pod cache (Redis)** and **multi-zone comparison** stay parked above: the former
+  would put state back into a deliberately stateless app (the 900 s negative TTL is the cheap fix),
+  the latter is blocked by the free tier entitling one zone, not by the code.
 
 ## Housekeeping / tech-debt noticed
 

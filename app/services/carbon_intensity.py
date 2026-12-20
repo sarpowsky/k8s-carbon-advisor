@@ -45,7 +45,15 @@ FORECAST_PATH = "/carbon-intensity/forecast"
 
 # How long a failure is remembered. Without this, a dead upstream or an exhausted quota
 # costs an outbound call (and a full timeout) on *every* request.
-NEGATIVE_TTL_S = 300.0
+#
+# 900 s, not 300 s: 300 s was tuned when the live path only ever ran in one local process.
+# In the deployed pod it can be 5 replicas (HPA max), each caching two endpoints (latest +
+# forecast) in-process, so a sustained failure at 300 s is 12/h × 2 × 5 = 120 req/h — over
+# the free tier's 50 req/h, and self-reinforcing because 429s are themselves negative-cached.
+# 900 s makes the worst case 4/h × 2 × 5 = 40 req/h, inside the tier; a 15-minute retry is
+# perfectly reasonable for a source that publishes hourly.
+# See docs/design-notes/live-path-in-pod.md §5.
+NEGATIVE_TTL_S = 900.0
 
 Source = Literal["live", "live_stale", "yearly_average"]
 # A forecast has no CSV floor, so it is only ever live or stale — never an average.

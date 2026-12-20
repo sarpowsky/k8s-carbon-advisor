@@ -128,7 +128,32 @@ docker push  "${IMAGE}:manual"
 # Wait for the cluster (step 4) to finish, then grab credentials.
 gcloud container clusters get-credentials "$CLUSTER" --location "$REGION"
 kubectl get nodes   # Autopilot: may show none until the first workload schedules — that's fine
+```
 
+### 6a. Create the Electricity Maps Secret (before the first apply)
+
+The token is created out-of-band, once — **not** by CD, which stays credential-free WIF
+(`cd.yml` holds no stored secrets). The Deployment reads it via an `optional: true`
+`secretKeyRef`, so a missing Secret cannot stop a pod from starting: the pod simply degrades to
+CSV yearly averages and `/forecast` returns 503 `live_forecast_disabled`.
+
+```bash
+# Read from .env — never paste the token into a shell that lands in history.
+set -a && . ./.env && set +a
+kubectl create secret generic electricity-maps \
+  --from-literal=token="$ADVISOR_ELECTRICITY_MAPS_TOKEN" \
+  --dry-run=client -o yaml | kubectl apply -f -   # idempotent: safe to re-run
+```
+
+The `--dry-run | apply` form is deliberate: plain `kubectl create secret` fails on re-run, which
+is hostile in a runbook replayed after every cluster recreate. Because `optional: true` makes a
+missing/typo'd Secret fail *silently* (pods still reach Running on CSV averages), prove the
+Secret landed by checking the response's `source` field in the verification below — not merely
+that pods are Running.
+
+### 6b. Render and apply the bootstrap manifests
+
+```bash
 # First apply. The committed deployment.yaml carries a PLACEHOLDER image; render it to the
 # real path just for this bootstrap apply. (After this, CD patches the image with `set image`
 # — so do NOT blindly `kubectl apply -f k8s/deployment.yaml` again or you'll reset the running
@@ -147,6 +172,13 @@ kubectl get pods -l app=carbon-advisor      # expect 2 Running
 #   kubectl set image deployment/carbon-advisor app="${IMAGE}@${DIGEST}"
 kubectl port-forward svc/carbon-advisor 8080:80 &
 sleep 2 && curl -s localhost:8080/health && echo
+
+# Live-path check (§7 of docs/design-notes/live-path-in-pod.md). Behavior, not liveness:
+# TR must report "source":"live" (a missing/typo'd Secret silently leaves it "yearly_average").
+curl -s -X POST localhost:8080/analyze -H 'content-type: application/json' \
+  -d '{"workload":{"source":"dataset","vm_id":"sample-0000"},"region":"TR"}' \
+  | grep -o '"source":"[^"]*"'
+curl -s -o /dev/null -w '%{http_code}\n' 'localhost:8080/forecast/TR?duration_hours=3'   # expect 200
 kill %1   # stop the port-forward
 ```
 
@@ -171,3 +203,18 @@ steps. Watch it: `kubectl get pods -w`.
 Autopilot + ClusterIP keeps cost near the free-tier. If the mentor demo is later, scale to
 zero or delete the cluster — recreating from step 4 + `kubectl apply -f k8s/` takes minutes
 and is itself a flex. Never leave a `LoadBalancer` running idle.
+
+## Recreate from scratch (checklist)
+
+After a cluster teardown, the one-time cloud plumbing (steps 1–5, WIF, repo variables) stays
+intact; only the in-cluster pieces need replaying:
+
+1. Step 4: `gcloud container clusters create-auto "$CLUSTER" --location="$REGION"`.
+2. **§6a: recreate the `electricity-maps` Secret.** It does not survive cluster deletion, lives
+   in GKE only (not git, not GitHub Actions), and is not created by CD — skip it and pods still
+   start healthy, but `/forecast` silently returns 503 `live_forecast_disabled` and `/analyze`
+   serves CSV yearly averages.
+3. §6b: bootstrap apply of the rendered `deployment.yaml` + `service.yaml` + `hpa.yaml`.
+4. Verify behavior per §7 of [`design-notes/live-path-in-pod.md`](design-notes/live-path-in-pod.md):
+   `/analyze` for `TR` reports `source: live`, `/forecast/TR?duration_hours=3` returns 200.
+   After that, every push to `main` rolls the Deployment via CD.
