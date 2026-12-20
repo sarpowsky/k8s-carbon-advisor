@@ -1,0 +1,360 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/diagrams/01-system-architecture.svg — sheet 01 of 03 -->
+<!--
+  Kubernetes Resource & Carbon Advisor — system architecture.
+  Read left to right: GitHub on one side of the trust boundary, Google Cloud on the
+  other. The only thing that crosses that boundary on the automated path is a
+  short-lived OIDC token; there is no key file anywhere in the system.
+  Every monospace string is a literal value from the repo, not a placeholder.
+  Brand marks are inlined as <symbol> elements — no external assets, no web fonts.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1200" width="1400" height="1200" role="img" aria-labelledby="t d">
+  <title id="t">System architecture — Kubernetes Resource &amp; Carbon Advisor</title>
+  <desc id="d">GitHub feature branches and pull requests run ci.yml with no cloud credentials; merges to main run cd.yml, which authenticates to Google Cloud with Workload Identity Federation, pushes a SHA-tagged image to Artifact Registry, and rolls a two-replica Deployment on a GKE Autopilot cluster fronted by a ClusterIP Service and a HorizontalPodAutoscaler.</desc>
+  <style>
+    .sans { font-family: Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif; }
+    .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+    .hero    { font-size: 27px; font-weight: 700;   fill: #EEF4FA; letter-spacing: -0.5px; }
+    .sheetno { font-size: 46px; font-weight: 700;   fill: #1B2733; letter-spacing: -2px; }
+    .sub     { font-size: 12.5px; fill: #8FA3B7; }
+    .eyebrow { font-size: 10px;  font-weight: 700;  fill: #66798D; letter-spacing: 2.2px; }
+    .micro   { font-size: 8.5px; font-weight: 700;  fill: #55697D; letter-spacing: 1.6px; }
+    .btitle  { font-size: 13.5px; font-weight: 650; fill: #EEF4FA; }
+    .body    { font-size: 11px;   fill: #9FB3C6; }
+    .val     { font-size: 10.5px; fill: #D3E1EE; }
+    .dim     { font-size: 10px;   fill: #6E8296; }
+    .idx     { font-size: 9.5px;  font-weight: 700; fill: #55697D; letter-spacing: 0.6px; }
+
+    .blk   { fill: #0E151D; stroke: #223140; stroke-width: 1; }
+    .frame { fill: #0A1017; stroke: #1C2733; stroke-width: 1; }
+    .hair  { stroke: #1C2733; stroke-width: 1; }
+    .flow  { fill: none; stroke: #4E6274; stroke-width: 1.4; stroke-linecap: square; }
+    .human { fill: none; stroke: #4E6274; stroke-width: 1.2; stroke-dasharray: 4 4; }
+  </style>
+
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#4E6274"/>
+    </marker>
+    <marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#4C9AFF"/>
+    </marker>
+    <marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#3DDC97"/>
+    </marker>
+    <marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#FFB020"/>
+    </marker>
+  <!-- ══ BRAND MARKS — official artwork inlined, no external assets ══
+       GitHub · Python · Docker · Kubernetes  →  simple-icons (CC0 1.0)
+       Google Cloud  →  official four-colour mark -->
+  <symbol id="lg-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+  <symbol id="lg-python" viewBox="0 0 24 24">
+    <linearGradient id="pygrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="50%" stop-color="#4B8BBE"/><stop offset="50%" stop-color="#FFD43B"/>
+    </linearGradient>
+    <path fill="url(#pygrad)" d="M14.25.18l.9.2.73.26.59.3.45.32.34.34.25.34.16.33.1.3.04.26.02.2-.01.13V8.5l-.05.63-.13.55-.21.46-.26.38-.3.31-.33.25-.35.19-.35.14-.33.1-.3.07-.26.04-.21.02H8.77l-.69.05-.59.14-.5.22-.41.27-.33.32-.27.35-.2.36-.15.37-.1.35-.07.32-.04.27-.02.21v3.06H3.17l-.21-.03-.28-.07-.32-.12-.35-.18-.36-.26-.36-.36-.35-.46-.32-.59-.28-.73-.21-.88-.14-1.05-.05-1.23.06-1.22.16-1.04.24-.87.32-.71.36-.57.4-.44.42-.33.42-.24.4-.16.36-.1.32-.05.24-.01h.16l.06.01h8.16v-.83H6.18l-.01-2.75-.02-.37.05-.34.11-.31.17-.28.25-.26.31-.23.38-.2.44-.18.51-.15.58-.12.64-.1.71-.06.77-.04.84-.02 1.27.05zm-6.3 1.98l-.23.33-.08.41.08.41.23.34.33.22.41.09.41-.09.33-.22.23-.34.08-.41-.08-.41-.23-.33-.33-.22-.41-.09-.41.09zm13.09 3.95l.28.06.32.12.35.18.36.27.36.35.35.47.32.59.28.73.21.88.14 1.04.05 1.23-.06 1.23-.16 1.04-.24.86-.32.71-.36.57-.4.45-.42.33-.42.24-.4.16-.36.09-.32.05-.24.02-.16-.01h-8.22v.82h5.84l.01 2.76.02.36-.05.34-.11.31-.17.29-.25.25-.31.24-.38.2-.44.17-.51.15-.58.13-.64.09-.71.07-.77.04-.84.01-1.27-.04-1.07-.14-.9-.2-.73-.25-.59-.3-.45-.33-.34-.34-.25-.34-.16-.33-.1-.3-.04-.25-.02-.2.01-.13v-5.34l.05-.64.13-.54.21-.46.26-.38.3-.32.33-.24.35-.2.35-.14.33-.1.3-.06.26-.04.21-.02.13-.01h5.84l.69-.05.59-.14.5-.21.41-.28.33-.32.27-.35.2-.36.15-.36.1-.35.07-.32.04-.28.02-.21V6.07h2.09l.14.01zm-6.47 14.25l-.23.33-.08.41.08.41.23.33.33.23.41.08.41-.08.33-.23.23-.33.08-.41-.08-.41-.23-.33-.33-.23-.41-.08-.41.08z"/>
+  </symbol>
+  <symbol id="lg-docker" viewBox="0 0 24 24"><path fill="#2496ED" d="M13.983 11.078h2.119a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.119a.185.185 0 00-.185.185v1.888c0 .102.083.185.185.185m-2.954-5.43h2.118a.186.186 0 00.186-.186V3.574a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m0 2.716h2.118a.187.187 0 00.186-.186V6.29a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.887c0 .102.082.185.185.186m-2.93 0h2.12a.186.186 0 00.184-.186V6.29a.185.185 0 00-.185-.185H8.1a.185.185 0 00-.185.185v1.887c0 .102.083.185.185.186m-2.964 0h2.119a.186.186 0 00.185-.186V6.29a.185.185 0 00-.185-.185H5.136a.186.186 0 00-.186.185v1.887c0 .102.084.185.186.186m5.893 2.715h2.118a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m-2.93 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.083.185.185.185m-2.964 0h2.119a.185.185 0 00.185-.185V9.006a.185.185 0 00-.184-.186h-2.12a.186.186 0 00-.186.186v1.887c0 .102.084.185.186.185m-2.92 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.082.185.185.185M23.763 9.89c-.065-.051-.672-.51-1.954-.51-.338.001-.676.03-1.01.087-.248-1.7-1.653-2.53-1.716-2.566l-.344-.199-.226.327c-.284.438-.49.922-.612 1.43-.23.97-.09 1.882.403 2.661-.595.332-1.55.413-1.744.42H.751a.751.751 0 00-.75.748 11.376 11.376 0 00.692 4.062c.545 1.428 1.355 2.48 2.41 3.124 1.18.723 3.1 1.137 5.275 1.137.983.003 1.963-.086 2.93-.266a12.248 12.248 0 003.823-1.389c.98-.567 1.86-1.288 2.61-2.136 1.252-1.418 1.998-2.997 2.553-4.4h.221c1.372 0 2.215-.549 2.68-1.009.309-.293.55-.65.707-1.046l.098-.288Z"/></symbol>
+  <symbol id="lg-k8s" viewBox="0 0 24 24"><polygon fill="#FFFFFF" points="12.00,2.65 19.51,6.26 21.36,14.39 16.17,20.90 7.83,20.90 2.64,14.39 4.49,6.26"/><path fill="#326CE5" d="M10.204 14.35l.007.01-.999 2.413a5.171 5.171 0 0 1-2.075-2.597l2.578-.437.004.005a.44.44 0 0 1 .484.606zm-.833-2.129a.44.44 0 0 0 .173-.756l.002-.011L7.585 9.7a5.143 5.143 0 0 0-.73 3.255l2.514-.725.002-.009zm1.145-1.98a.44.44 0 0 0 .699-.337l.01-.005.15-2.62a5.144 5.144 0 0 0-3.01 1.442l2.147 1.523.004-.002zm.76 2.75l.723.349.722-.347.18-.78-.5-.623h-.804l-.5.623.179.779zm1.5-3.095a.44.44 0 0 0 .7.336l.008.003 2.134-1.513a5.188 5.188 0 0 0-2.992-1.442l.148 2.615.002.001zm10.876 5.97l-5.773 7.181a1.6 1.6 0 0 1-1.248.594l-9.261.003a1.6 1.6 0 0 1-1.247-.596l-5.776-7.18a1.583 1.583 0 0 1-.307-1.34L2.1 5.573c.108-.47.425-.864.863-1.073L11.305.513a1.606 1.606 0 0 1 1.385 0l8.345 3.985c.438.209.755.604.863 1.073l2.062 8.955c.108.47-.005.963-.308 1.34zm-3.289-2.057c-.042-.01-.103-.026-.145-.034-.174-.033-.315-.025-.479-.038-.35-.037-.638-.067-.895-.148-.105-.04-.18-.165-.216-.216l-.201-.059a6.45 6.45 0 0 0-.105-2.332 6.465 6.465 0 0 0-.936-2.163c.052-.047.15-.133.177-.159.008-.09.001-.183.094-.282.197-.185.444-.338.743-.522.142-.084.273-.137.415-.242.032-.024.076-.062.11-.089.24-.191.295-.52.123-.736-.172-.216-.506-.236-.745-.045-.034.027-.08.062-.111.088-.134.116-.217.23-.33.35-.246.25-.45.458-.673.609-.097.056-.239.037-.303.033l-.19.135a6.545 6.545 0 0 0-4.146-2.003l-.012-.223c-.065-.062-.143-.115-.163-.25-.022-.268.015-.557.057-.905.023-.163.061-.298.068-.475.001-.04-.001-.099-.001-.142 0-.306-.224-.555-.5-.555-.275 0-.499.249-.499.555l.001.014c0 .041-.002.092 0 .128.006.177.044.312.067.475.042.348.078.637.056.906a.545.545 0 0 1-.162.258l-.012.211a6.424 6.424 0 0 0-4.166 2.003 8.373 8.373 0 0 1-.18-.128c-.09.012-.18.04-.297-.029-.223-.15-.427-.358-.673-.608-.113-.12-.195-.234-.329-.349-.03-.026-.077-.062-.111-.088a.594.594 0 0 0-.348-.132.481.481 0 0 0-.398.176c-.172.216-.117.546.123.737l.007.005.104.083c.142.105.272.159.414.242.299.185.546.338.743.522.076.082.09.226.1.288l.16.143a6.462 6.462 0 0 0-1.02 4.506l-.208.06c-.055.072-.133.184-.215.217-.257.081-.546.11-.895.147-.164.014-.305.006-.48.039-.037.007-.09.02-.133.03l-.004.002-.007.002c-.295.071-.484.342-.423.608.061.267.349.429.645.365l.007-.001.01-.003.129-.029c.17-.046.294-.113.448-.172.33-.118.604-.217.87-.256.112-.009.23.069.288.101l.217-.037a6.5 6.5 0 0 0 2.88 3.596l-.09.218c.033.084.069.199.044.282-.097.252-.263.517-.452.813-.091.136-.185.242-.268.399-.02.037-.045.095-.064.134-.128.275-.034.591.213.71.248.12.556-.007.69-.282v-.002c.02-.039.046-.09.062-.127.07-.162.094-.301.144-.458.132-.332.205-.68.387-.897.05-.06.13-.082.215-.105l.113-.205a6.453 6.453 0 0 0 4.609.012l.106.192c.086.028.18.042.256.155.136.232.229.507.342.84.05.156.074.295.145.457.016.037.043.09.062.129.133.276.442.402.69.282.247-.118.341-.435.213-.71-.02-.039-.045-.096-.065-.134-.083-.156-.177-.261-.268-.398-.19-.296-.346-.541-.443-.793-.04-.13.007-.21.038-.294-.018-.022-.059-.144-.083-.202a6.499 6.499 0 0 0 2.88-3.622c.064.01.176.03.213.038.075-.05.144-.114.28-.104.266.039.54.138.87.256.154.06.277.128.448.173.036.01.088.019.13.028l.009.003.007.001c.297.064.584-.098.645-.365.06-.266-.128-.537-.423-.608zM16.4 9.701l-1.95 1.746v.005a.44.44 0 0 0 .173.757l.003.01 2.526.728a5.199 5.199 0 0 0-.108-1.674A5.208 5.208 0 0 0 16.4 9.7zm-4.013 5.325a.437.437 0 0 0-.404-.232.44.44 0 0 0-.372.233h-.002l-1.268 2.292a5.164 5.164 0 0 0 3.326.003l-1.27-2.296h-.01zm1.888-1.293a.44.44 0 0 0-.27.036.44.44 0 0 0-.214.572l-.003.004 1.01 2.438a5.15 5.15 0 0 0 2.081-2.615l-2.6-.44-.004.005z"/></symbol>
+  <symbol id="lg-gcloud" viewBox="2 2 30 26">
+    <path fill="#EA4335" d="M21.85,7.41l1,0,2.85-2.85.14-1.21A12.81,12.81,0,0,0,5,9.6a1.55,1.55,0,0,1,1-.06l5.7-.94s.29-.48.44-.45a7.11,7.11,0,0,1,9.73-.74Z"/>
+    <path fill="#4285F4" d="M29.76,9.6a12.84,12.84,0,0,0-3.87-6.24l-4,4A7.11,7.11,0,0,1,24.5,13v.71a3.56,3.56,0,1,1,0,7.12H17.38l-.71.72v4.27l.71.71H24.5A9.26,9.26,0,0,0,29.76,9.6Z"/>
+    <path fill="#34A853" d="M10.25,26.49h7.12v-5.7H10.25a3.54,3.54,0,0,1-1.47-.32l-1,.31L4.91,23.63l-.25,1A9.21,9.21,0,0,0,10.25,26.49Z"/>
+    <path fill="#FBBC05" d="M10.25,8A9.26,9.26,0,0,0,4.66,24.6l4.13-4.13a3.56,3.56,0,1,1,4.71-4.71l4.13-4.13A9.25,9.25,0,0,0,10.25,8Z"/>
+  </symbol>
+  <!-- ══════════ UI GLYPHS (line, currentColor, 24×24) ══════════ -->
+  <g id="gl-base"/>
+  <symbol id="ic-pr" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></g></symbol>
+  <symbol id="ic-branch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></g></symbol>
+  <symbol id="ic-merge" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></g></symbol>
+  <symbol id="ic-play" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="M10 8.4 16 12l-6 3.6z" fill="currentColor" stroke-width="1.4"/></g></symbol>
+  <symbol id="ic-rocket" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></g></symbol>
+  <symbol id="ic-terminal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></g></symbol>
+  <symbol id="ic-package" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></g></symbol>
+  <symbol id="ic-box" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></g></symbol>
+  <symbol id="ic-layers" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.5-9.17 4.16a2 2 0 0 1-1.66 0L2 12.5"/><path d="m22 17.5-9.17 4.16a2 2 0 0 1-1.66 0L2 17.5"/></g></symbol>
+  <symbol id="ic-scale" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3"/><path d="M16 4h3a1 1 0 0 1 1 1v3"/><path d="M20 16v3a1 1 0 0 1-1 1h-3"/><path d="M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M12 7.6v8.8"/><path d="m9.4 10.2 2.6-2.6 2.6 2.6"/><path d="m9.4 13.8 2.6 2.6 2.6-2.6"/></g></symbol>
+  <symbol id="ic-share" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></g></symbol>
+  <symbol id="ic-activity" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></g></symbol>
+  <symbol id="ic-heart" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></g></symbol>
+  <symbol id="ic-gauge" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></g></symbol>
+  <symbol id="ic-file" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/></g></symbol>
+  <symbol id="ic-key" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.59 17.41A2 2 0 0 0 2 18.83V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.17a2 2 0 0 0 1.41-.59l.82-.81a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r="1" fill="currentColor" stroke="none"/></g></symbol>
+  <symbol id="ic-shield" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></g></symbol>
+  <symbol id="ic-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="15" height="10.5" x="4.5" y="11" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></g></symbol>
+  <symbol id="ic-nodb" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8.5" ry="3"/><path d="M3.5 5.5v13a8.5 3 0 0 0 17 0v-13"/><path d="M3.5 12a8.5 3 0 0 0 17 0"/><line x1="3.2" y1="21.4" x2="20.8" y2="3.2"/></g></symbol>
+  <symbol id="ic-alert" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9.5v4"/><path d="M12 17.2h.01"/></g></symbol>
+  <symbol id="ic-check" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="m8.2 12.3 2.6 2.6 5-5.4"/></g></symbol>
+  <symbol id="ic-cpu" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="4.5" width="15" height="15" rx="2.5"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M15 2v2.5M9 2v2.5M15 19.5V22M9 19.5V22M2 15h2.5M2 9h2.5M19.5 15H22M19.5 9H22"/></g></symbol>
+  <symbol id="ic-clock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><polyline points="12 6.8 12 12 15.6 14.2"/></g></symbol>
+  <symbol id="ic-server" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="7" x="3" y="3.5" rx="1.8"/><rect width="18" height="7" x="3" y="13.5" rx="1.8"/><path d="M6.8 7h.01M6.8 17h.01"/></g></symbol>
+  <symbol id="ic-loop" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M21 21v-5h-5"/></g></symbol>
+  <symbol id="ic-monitor" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="13" x="3" y="3.5" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/></g></symbol>
+  <symbol id="ic-flask" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5v6.8"/><path d="M14 9.3V2.5"/><path d="M8.5 2.5h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.9 16.4h12.2"/></g></symbol>
+  <symbol id="ic-sparkle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3.5l1.9 5.1 5.1 1.9-5.1 1.9-1.9 5.1-1.9-5.1L4 10.5l5.1-1.9Z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/></g></symbol>
+  <symbol id="ic-eye" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12 17.9 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></g></symbol>
+  <symbol id="ic-target" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></g></symbol>
+
+  </defs>
+
+  <rect width="1400" height="1200" fill="#06090D"/>
+  <rect x="28" y="28" width="1344" height="1144" fill="none" stroke="#1C2733"/>
+  <g stroke="#3DDC97" stroke-width="1.4" fill="none">
+    <path d="M28,52 V28 H52"/><path d="M1348,28 H1372 V52"/>
+    <path d="M1372,1148 V1172 H1348"/><path d="M52,1172 H28 V1148"/>
+  </g>
+
+  <!-- ═══ TITLE BLOCK ═══════════════════════════════════════════════════ -->
+  <text class="mono sheetno" x="56" y="102">01</text>
+  <text class="sans hero" x="140" y="76">System architecture</text>
+  <text class="sans sub" x="140" y="100">Kubernetes Resource &amp; Carbon Advisor — from a commit on a laptop to a pod answering requests.</text>
+  <line class="hair" x1="28" y1="126" x2="1372" y2="126"/>
+
+  <use href="#lg-github" x="1144" y="52" width="24" height="24" color="#EEF4FA"/>
+  <use href="#lg-python" x="1188" y="52" width="24" height="24"/>
+  <use href="#lg-docker" x="1232" y="52" width="24" height="24"/>
+  <use href="#lg-k8s"    x="1276" y="52" width="24" height="24"/>
+  <use href="#lg-gcloud" x="1320" y="52" width="24" height="24"/>
+  <g class="mono" font-size="7.5" fill="#55697D" text-anchor="middle" letter-spacing="0.6">
+    <text x="1156" y="90">github</text><text x="1200" y="90">python</text><text x="1244" y="90">docker</text><text x="1288" y="90">k8s</text><text x="1332" y="90">gcp</text>
+  </g>
+
+  <!-- ═══ TRUST BOUNDARY SEAM ═══════════════════════════════════════════ -->
+  <g stroke="#2C3D4E" stroke-width="1.2" stroke-dasharray="6 6">
+    <line x1="486" y1="170" x2="486" y2="232"/>
+    <line x1="486" y1="372" x2="486" y2="566"/>
+    <line x1="486" y1="656" x2="486" y2="1000"/>
+  </g>
+  <text class="sans micro" transform="rotate(-90 486 302)" x="486" y="305" text-anchor="middle" style="fill:#66798D">TRUST BOUNDARY</text>
+
+  <!-- ═══ A · GITHUB ════════════════════════════════════════════════════ -->
+  <use href="#lg-github" x="56" y="147" width="13" height="13" color="#66798D"/>
+  <text class="sans eyebrow" x="78" y="158">A · GITHUB</text>
+  <text class="mono dim" x="444" y="158" text-anchor="end">sarpowsky/k8s-carbon-advisor</text>
+
+  <line class="hair" x1="78" y1="202" x2="78" y2="560"/>
+  <g fill="#06090D" stroke="#4C9AFF" stroke-width="1.5">
+    <circle cx="78" cy="202" r="4"/><circle cx="78" cy="328" r="4"/>
+    <circle cx="78" cy="486" r="4"/><circle cx="78" cy="560" r="4"/>
+  </g>
+  <g class="hair"><line x1="84" y1="202" x2="98" y2="202"/><line x1="84" y1="328" x2="98" y2="328"/><line x1="84" y1="486" x2="98" y2="486"/><line x1="84" y1="560" x2="98" y2="560"/></g>
+  <g class="mono idx"><text x="56" y="180">01</text><text x="56" y="306">02</text><text x="56" y="464">03</text><text x="56" y="538">04</text></g>
+
+  <!-- A1 -->
+  <rect class="blk" x="98" y="180" width="346" height="110"/>
+  <rect x="98" y="180" width="2.5" height="110" fill="#4C9AFF"/>
+  <text class="sans btitle" x="116" y="204">Feature branch → Pull Request</text>
+  <line class="hair" x1="116" y1="216" x2="426" y2="216"/>
+  <text class="mono val" x="116" y="236">feature/* · fix/* · chore/* · docs/*</text>
+  <text class="sans body" x="116" y="256">Conventional Commits, self-reviewed diff — 11 merged PRs.</text>
+  <text class="sans dim" x="116" y="276">The prefix is the only thing that states intent before anyone reads a diff.</text>
+
+  <!-- A2 -->
+  <rect class="blk" x="98" y="306" width="346" height="142"/>
+  <rect x="98" y="306" width="2.5" height="142" fill="#4C9AFF"/>
+  <text class="mono btitle" x="116" y="330">ci.yml</text>
+  <text class="sans dim" x="170" y="330">every pull request</text>
+  <line class="hair" x1="116" y1="342" x2="426" y2="342"/>
+  <text class="mono val" x="116" y="362">ruff check · ruff format --check</text>
+  <text class="mono val" x="116" y="381">pytest</text>
+  <text class="mono val" x="116" y="400">docker build   (no push)</text>
+  <text class="sans dim" x="116" y="420">This job is issued no cloud credentials at all, so nothing it runs</text>
+  <text class="sans dim" x="116" y="436">can reach the registry or the cluster. A PR is cheap to fail.</text>
+
+  <!-- A3 -->
+  <rect class="blk" x="98" y="464" width="346" height="58"/>
+  <rect x="98" y="464" width="2.5" height="58" fill="#B388FF"/>
+  <text class="sans btitle" x="116" y="492">Merge to <tspan class="mono">main</tspan></text>
+  <text class="sans dim" x="426" y="492" text-anchor="end">never committed to directly</text>
+
+  <!-- A4 -->
+  <rect class="blk" x="98" y="538" width="346" height="162"/>
+  <rect x="98" y="538" width="2.5" height="162" fill="#4C9AFF"/>
+  <text class="mono btitle" x="116" y="562">cd.yml</text>
+  <text class="sans dim" x="176" y="562">push to main</text>
+  <line class="hair" x1="116" y1="574" x2="426" y2="574"/>
+  <text class="mono val" x="116" y="594">1  auth → WIF (OIDC, no key file)</text>
+  <text class="mono val" x="116" y="613">2  build + push :&lt;git-sha&gt; and :latest</text>
+  <text class="mono val" x="116" y="632">3  kubectl set image deployment/…</text>
+  <text class="mono val" x="116" y="651">4  kubectl rollout status --timeout=120s</text>
+  <text class="sans dim" x="116" y="671">Step 4 is the point: it blocks until the new pods report Ready, so a</text>
+  <text class="sans dim" x="116" y="687">crash-looping release turns the run red instead of green.</text>
+
+  <!-- A5 · off the pipeline -->
+  <text class="sans micro" x="98" y="716">OFF THE PIPELINE — THE HUMAN PATH</text>
+  <rect class="blk" x="98" y="730" width="346" height="124"/>
+  <rect x="98" y="730" width="2.5" height="124" fill="#B388FF"/>
+  <text class="sans btitle" x="116" y="754">Developer workstation</text>
+  <line class="hair" x1="116" y1="766" x2="426" y2="766"/>
+  <text class="mono val" x="116" y="786">CachyOS · fish · make run / test / lint</text>
+  <text class="sans body" x="116" y="806">Authenticated as a person through <tspan class="mono">gcloud</tspan> ADC — a different</text>
+  <text class="sans body" x="116" y="822">identity from CI, with different permissions.</text>
+  <text class="mono val" x="116" y="842">kubectl port-forward svc/carbon-advisor 8080:80</text>
+
+  <!-- A6 -->
+  <rect class="blk" x="98" y="864" width="346" height="132"/>
+  <rect x="98" y="864" width="2.5" height="132" fill="#3DDC97"/>
+  <text class="sans btitle" x="116" y="888" style="fill:#3DDC97">Stateless — one live dependency</text>
+  <line class="hair" x1="116" y1="900" x2="426" y2="900"/>
+  <text class="sans body" x="116" y="920">Both CSV datasets are baked into the image and read into memory</text>
+  <text class="sans body" x="116" y="936">once at startup. No database, no mounted volume, no shared state.</text>
+  <text class="sans body" x="116" y="952"><tspan class="mono">/analyze</tspan> and <tspan class="mono">/forecast</tspan> do reach Electricity Maps at request</text>
+  <text class="sans body" x="116" y="968">time, through a per-pod cache: five replicas cost ~20 req/h against</text>
+  <text class="sans body" x="116" y="984">a 50/h tier, and a failed call falls back to the CSV yearly average.</text>
+
+  <!-- ═══ WIF — the one thing that crosses ══════════════════════════════ -->
+  <path class="flow" d="M444,596 L462,596" marker-end="url(#ar)"/>
+  <path d="M486,574 L508,596 L486,618 L464,596 Z" fill="#0A1017" stroke="#4C9AFF" stroke-width="1.4"/>
+  <use href="#ic-key" x="479" y="589" width="14" height="14" color="#4C9AFF"/>
+  <text class="mono" x="486" y="634" text-anchor="middle" style="fill:#4C9AFF;font-size:9px;font-weight:700">WIF · OIDC</text>
+  <text class="sans" x="486" y="648" text-anchor="middle" style="fill:#66798D;font-size:8px">0 stored secrets</text>
+
+  <path class="flow" style="stroke:#4C9AFF" d="M508,590 L512,590 L512,238 L534,238" marker-end="url(#arb)"/>
+  <path class="flow" style="stroke:#4C9AFF" d="M508,602 L534,602" marker-end="url(#arb)"/>
+
+  <!-- ═══ B · GOOGLE CLOUD ══════════════════════════════════════════════ -->
+  <use href="#lg-gcloud" x="540" y="146" width="15" height="15"/>
+  <text class="sans eyebrow" x="564" y="158">B · GOOGLE CLOUD</text>
+  <text class="mono dim" x="1344" y="158" text-anchor="end">project k8scarbon · region europe-west3</text>
+
+  <!-- B1 Artifact Registry -->
+  <rect class="blk" x="540" y="180" width="804" height="116"/>
+  <use href="#lg-docker" x="562" y="198" width="20" height="20"/>
+  <text class="sans btitle" x="592" y="214">Artifact Registry</text>
+  <text class="sans dim" x="1322" y="214" text-anchor="end">one immutable image per commit</text>
+  <line class="hair" x1="562" y1="226" x2="1322" y2="226"/>
+  <text class="mono val" x="562" y="248">europe-west3-docker.pkg.dev/k8scarbon/carbon-advisor/carbon-advisor:&lt;git-sha&gt;</text>
+  <text class="sans body" x="562" y="270">Tagging by commit SHA is what makes an image traceable back to one line of history. CD pushes <tspan class="mono">:latest</tspan> alongside it as a pointer</text>
+  <text class="sans body" x="562" y="286">for humans, but no manifest ever references it: a mutable tag means the running code drifts from the commit, with nothing exact to roll back to.</text>
+
+  <!-- B2 GKE cluster -->
+  <rect class="frame" x="540" y="316" width="804" height="680"/>
+  <path class="flow" d="M940,294 L940,328" marker-end="url(#ar)"/>
+  <text class="mono dim" x="952" y="312">image pull</text>
+  <use href="#lg-k8s" x="562" y="334" width="24" height="24"/>
+  <text class="sans btitle" x="596" y="346">GKE Autopilot cluster <tspan class="mono" style="font-weight:400">carbon-advisor</tspan></text>
+  <text class="sans dim" x="596" y="364">Kubernetes v1.35 · nodes, OS patching and bin-packing are Google's problem — the manifest is the whole surface we own</text>
+  <line class="hair" x1="562" y1="384" x2="1322" y2="384"/>
+
+  <!-- Deployment -->
+  <rect class="blk" x="562" y="400" width="578" height="360"/>
+  <text class="sans btitle" x="580" y="424">Deployment <tspan class="mono" style="font-weight:400">carbon-advisor</tspan></text>
+  <line class="hair" x1="580" y1="436" x2="1122" y2="436"/>
+  <text class="sans body" x="580" y="458"><tspan class="mono val">replicas: 2</tspan> — the ReplicaSet notices a missing pod and re-creates it in about 10 s.</text>
+
+  <!-- Pod A -->
+  <rect x="580" y="472" width="266" height="268" fill="#0C1A28" stroke="#2B4A6B"/>
+  <rect x="580" y="472" width="266" height="2.5" fill="#4C9AFF"/>
+  <text class="sans micro" x="598" y="496" style="fill:#4C9AFF">POD — WHAT ACTUALLY RUNS</text>
+  <text class="mono val" x="598" y="520">uvicorn · 1 worker</text>
+  <text class="mono val" x="598" y="539">uid 10001 (non-root)</text>
+  <text class="mono val" x="598" y="558">requests  250m / 256Mi</text>
+  <text class="mono val" x="598" y="577">limits    500m / 512Mi</text>
+  <line class="hair" x1="598" y1="592" x2="828" y2="592" stroke="#2B4A6B"/>
+  <text class="sans dim" x="598" y="610">read into memory at startup</text>
+  <text class="mono val" x="598" y="630">azure_vm_sample.csv</text>
+  <text class="mono val" x="598" y="649">carbon_intensity.csv</text>
+  <line class="hair" x1="598" y1="664" x2="828" y2="664" stroke="#2B4A6B"/>
+  <use href="#ic-heart" x="598" y="678" width="13" height="13" color="#3DDC97"/>
+  <text class="sans body" x="618" y="688">readiness + liveness → <tspan class="mono">/health</tspan></text>
+  <text class="sans dim" x="598" y="710">Two probes, one endpoint, two entirely</text>
+  <text class="sans dim" x="598" y="726">different consequences — see sheet 02.</text>
+
+  <!-- Pod B -->
+  <rect x="856" y="472" width="266" height="268" fill="#0C1A28" stroke="#2B4A6B"/>
+  <rect x="856" y="472" width="266" height="2.5" fill="#4C9AFF"/>
+  <text class="sans micro" x="874" y="496" style="fill:#4C9AFF">POD — WHY THERE ARE TWO</text>
+  <text class="sans body" x="874" y="520">Identical to the pod on the left and</text>
+  <text class="sans body" x="874" y="536">completely interchangeable. Nothing in</text>
+  <text class="sans body" x="874" y="552">the system routes to a specific one.</text>
+  <line class="hair" x1="874" y1="568" x2="1104" y2="568" stroke="#2B4A6B"/>
+  <text class="sans dim" x="874" y="588">requests = what the scheduler reserves</text>
+  <text class="sans dim" x="874" y="606">limits   = the hard ceiling</text>
+  <text class="sans dim" x="874" y="624">CPU above the limit → throttled</text>
+  <text class="sans dim" x="874" y="642">memory above the limit → OOMKilled</text>
+  <line class="hair" x1="874" y1="658" x2="1104" y2="658" stroke="#2B4A6B"/>
+  <text class="sans body" x="874" y="678" style="font-style:italic">The gap between request and limit</text>
+  <text class="sans body" x="874" y="694" style="font-style:italic">IS the burst headroom.</text>
+  <text class="sans dim" x="874" y="716">Too small and traffic spikes get throttled;</text>
+  <text class="sans dim" x="874" y="732">too large and the node is over-committed.</text>
+
+  <!-- HPA -->
+  <rect class="blk" x="1160" y="400" width="162" height="360"/>
+  <rect x="1160" y="400" width="2.5" height="360" fill="#FFB020"/>
+  <text class="sans micro" x="1178" y="424" style="fill:#FFB020">HORIZONTAL POD</text>
+  <text class="sans micro" x="1178" y="438" style="fill:#FFB020">AUTOSCALER</text>
+  <line class="hair" x1="1178" y1="452" x2="1304" y2="452"/>
+  <text class="mono val" x="1178" y="474">minReplicas: 2</text>
+  <text class="mono val" x="1178" y="493">maxReplicas: 5</text>
+  <text class="mono val" x="1178" y="512">target: 60% CPU</text>
+  <line class="hair" x1="1178" y1="528" x2="1304" y2="528"/>
+  <text class="sans body" x="1178" y="548">60% is measured</text>
+  <text class="sans body" x="1178" y="564">against the CPU</text>
+  <text class="sans body" x="1178" y="580"><tspan style="font-weight:700;fill:#EEF4FA">request</tspan> (250m), not</text>
+  <text class="sans body" x="1178" y="596">the limit — so the</text>
+  <text class="sans body" x="1178" y="612">trigger is 150m per</text>
+  <text class="sans body" x="1178" y="628">pod, not 300m.</text>
+  <line class="hair" x1="1178" y1="644" x2="1304" y2="644"/>
+  <text class="sans dim" x="1178" y="664">Scale-down waits</text>
+  <text class="sans dim" x="1178" y="680">300 s before acting,</text>
+  <text class="sans dim" x="1178" y="696">which stops it</text>
+  <text class="sans dim" x="1178" y="712">flapping on a short</text>
+  <text class="sans dim" x="1178" y="728">spike of traffic.</text>
+  <path class="flow" style="stroke:#FFB020" d="M1158,560 L1142,560" marker-end="url(#ara)"/>
+
+  <!-- Service -->
+  <rect class="blk" x="562" y="790" width="760" height="116"/>
+  <rect x="562" y="790" width="2.5" height="116" fill="#3DDC97"/>
+  <use href="#ic-share" x="580" y="806" width="17" height="17" color="#3DDC97"/>
+  <text class="sans btitle" x="606" y="820" style="fill:#3DDC97">Service <tspan class="mono" style="font-weight:400;fill:#EEF4FA">carbon-advisor</tspan></text>
+  <text class="mono dim" x="1304" y="820" text-anchor="end">ClusterIP · port 80 → targetPort http (8000)</text>
+  <line class="hair" x1="580" y1="832" x2="1304" y2="832"/>
+  <text class="sans body" x="580" y="854">The endpoint list is gated on <tspan style="font-weight:700;fill:#EEF4FA">readiness</tspan>, not on existence: a terminating pod is removed from the list <tspan style="font-style:italic">before</tspan> it stops</text>
+  <text class="sans body" x="580" y="872">serving. Routing therefore never lands on a pod that is on its way out. Measured through a deliberate pod delete, an in-cluster</text>
+  <text class="sans body" x="580" y="890">probe recorded <tspan class="mono val">250/250</tspan> requests answered with 200 — no retries, no dropped connection.</text>
+  <path class="flow" style="stroke:#3DDC97" d="M850,788 L850,764" marker-end="url(#arg)"/>
+
+  <text class="sans dim" x="562" y="936">No LoadBalancer, on purpose — an idle public IP bills around the clock, and <tspan class="mono">kubectl port-forward</tspan> costs nothing.</text>
+  <text class="sans dim" x="562" y="956">Autopilot adds <tspan class="mono">ephemeral-storage: 1Gi</tspan> of its own accord and enforces a non-root, no-privilege-escalation posture.</text>
+  <text class="sans dim" x="562" y="976">Deleting the cluster overnight for cost hygiene is expected — it makes the next merge fail loudly rather than bill quietly.</text>
+
+  <!-- human path, dashed, crossing the seam -->
+  <path class="human" d="M444,822 L536,822" marker-end="url(#ar)"/>
+
+  <!-- ═══ FOOTER — how to read / what was observed ══════════════════════ -->
+  <line class="hair" x1="28" y1="1012" x2="1372" y2="1012"/>
+  <line class="hair" x1="680" y1="1040" x2="680" y2="1152"/>
+
+  <text class="sans micro" x="56" y="1044">HOW TO READ THIS SHEET</text>
+  <g>
+    <rect x="56" y="1062" width="9" height="9" fill="#4C9AFF"/><text class="sans dim" x="74" y="1071">the automated path — CI/CD, the image, the pods</text>
+    <rect x="56" y="1086" width="9" height="9" fill="#3DDC97"/><text class="sans dim" x="74" y="1095">healthy and serving traffic</text>
+    <rect x="56" y="1110" width="9" height="9" fill="#FFB020"/><text class="sans dim" x="74" y="1119">autoscaling — decisions about replica count</text>
+    <rect x="56" y="1134" width="9" height="9" fill="#B388FF"/><text class="sans dim" x="74" y="1143">a human in the loop — merge, manual cluster access</text>
+  </g>
+  <g>
+    <path d="M368,1067 h20" stroke="#4E6274" stroke-width="1.4" marker-end="url(#ar)"/><text class="sans dim" x="400" y="1071">runs automatically, no human involved</text>
+    <path d="M368,1091 h20" stroke="#4E6274" stroke-width="1.2" stroke-dasharray="4 4" marker-end="url(#ar)"/><text class="sans dim" x="400" y="1095">a person doing it by hand</text>
+    <path d="M378,1108 l9,9 -9,9 -9,-9 z" fill="none" stroke="#4C9AFF" stroke-width="1.2"/><text class="sans dim" x="400" y="1119">credential exchange across the trust boundary</text>
+    <text class="mono val" x="368" y="1143">monospace</text><text class="sans dim" x="440" y="1143">= a literal string taken from the repo</text>
+  </g>
+
+  <text class="sans micro" x="708" y="1044">OBSERVED IN THE CLUSTER — NOT READ ABOUT</text>
+  <g>
+    <text class="mono" x="708" y="1074" style="fill:#3DDC97;font-size:15px;font-weight:700">~10 s</text>
+    <text class="sans body" x="800" y="1068">Deleted a pod on purpose. The ReplicaSet had a replacement Ready in about ten seconds,</text>
+    <text class="sans body" x="800" y="1084">and an in-cluster probe still measured 250 of 250 requests answered.</text>
+  </g>
+  <g>
+    <text class="mono" x="708" y="1112" style="fill:#FF6B6B;font-size:15px;font-weight:700">137</text>
+    <text class="sans body" x="800" y="1106">Pushed a throwaway container past its memory limit. The kernel reaped it — exit code 137, then</text>
+    <text class="sans body" x="800" y="1122"><tspan class="mono val">CrashLoopBackOff</tspan>. The limit is a ceiling enforced by SIGKILL, not a suggestion.</text>
+  </g>
+  <g>
+    <text class="mono" x="708" y="1150" style="fill:#FFB020;font-size:15px;font-weight:700">2→5</text>
+    <text class="sans body" x="800" y="1144">Held CPU above target. The HPA went from two replicas to the cap of five inside a minute,</text>
+    <text class="sans body" x="800" y="1160">then back to two once the 300 s stabilisation window had passed.</text>
+  </g>
+</svg>

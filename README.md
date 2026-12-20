@@ -252,3 +252,5 @@ real `kubectl` output in [`docs/observations.md`](docs/observations.md).
 ## Project docs
 
 Design and planning live in [`docs/context/`](docs/context/); the scope parking lot is [`docs/next-steps.md`](docs/next-steps.md).
+
+Architecture diagrams (SVG, self-contained): [system architecture](docs/diagrams/01-system-architecture.svg) · [Kubernetes runtime topology](docs/diagrams/02-kubernetes-topology.svg) · [CI/CD delivery pipeline](docs/diagrams/03-cicd-pipeline.svg).
