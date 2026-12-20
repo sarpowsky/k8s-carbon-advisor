@@ -263,6 +263,44 @@ CD pins an immutable `:<git-sha>` instead of `:latest`.
 
 ---
 
+## Week 3 — Live path in the deployed pod (cluster recreate + §7 verification)
+
+**2026-12-20.** PR #12 merged the `electricity-maps` Secret wiring while the cluster was still
+torn down for cost hygiene, so its CD run pushed the image and then failed at *Get GKE
+credentials* (`not found: projects/k8scarbon/locations/europe-west3/clusters/carbon-advisor`).
+This is the cluster-recreate pass from `docs/design-notes/live-path-in-pod.md`: recreate, create
+the Secret, apply, verify behavior, and reconcile CD.
+
+**Actions.** Recreated the Autopilot cluster (`create-auto`, k8s `1.36.6`, ~minutes), fetched
+credentials, created the `electricity-maps` Secret from `.env` per `gcp-setup.md` §6a, and
+rendered `deployment.yaml` with the image the merge CD run had already pushed
+(`carbon-advisor:cf3e84ab8ab90d33dac48e982b04aa15ed9de0aa`). The first `rollout status` timed out
+at 180 s while Autopilot provisioned the node behind the first pods — normal for a cold cluster;
+the rollout completed once the node was Ready.
+
+**Positive path (§7 steps 1–4) — and a real finding.** Both pods reached **2/2 Running** with the
+Secret mounted (`token_set=yes`, `ADVISOR_ELECTRICITY_MAPS_ZONES=TR`, `secretKeyRef Optional: true`).
+The stored `.env` token, however, now returns **401 Unauthorized** from Electricity Maps for both
+latest and forecast. The app's fallback guarantee held exactly as designed:
+
+- `POST /analyze` (`TR`) → **200**, `source: "yearly_average"`, `474.7 gCO₂/kWh`
+- `GET /forecast/TR?duration_hours=3` → **503**, `reason: "upstream_unavailable"`
+- pod logs show the WARNING lines with the 401 URLs, negative-cached once per 900 s window
+
+So the manifest/Secret wiring is proven; the token itself has expired or been revoked since August
+and needs rotating in the Electricity Maps portal (re-run §6a + rollout restart; no code change).
+
+**Negative check (§7 step 5).** Deleted the Secret and restarted the Deployment: pods stayed
+**2/2 Running** (`token_set=no`), `POST /analyze` returned **200** `yearly_average`, and
+`GET /forecast/TR` returned **503** with `reason: "live_forecast_disabled"`. This is the
+`optional: true` guarantee demonstrated live — a missing Secret degrades identically to a fresh
+laptop/CI instead of parking pods in `CreateContainerConfigError`.
+
+**Reconcile.** Recreated the Secret, rolled out, and re-ran CD run `50660802040`: all steps green
+including *Get GKE credentials* and *Roll Deployment*.
+
+---
+
 ## Scorecard vs. the Definition of Done
 
 | DoD experiment | Status |
